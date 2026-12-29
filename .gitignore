@@ -14,3 +14,5 @@ web/dist/
 # 로컬 설정(관리자 토큰 등 비밀값이 들어갈 수 있음)
 config.json
 web/.env.*.local
+# 개발 기록(로컬 전용)
+docs/handoff/
