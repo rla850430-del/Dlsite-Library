@@ -614,6 +614,22 @@ export interface AdminJobsResponse {
   items: AdminJob[];
 }
 
+export interface ServerSettingsResponse {
+  port: number | null;
+  host: string;
+  can_change_port: boolean;
+  restart_supported: boolean;
+}
+
+export interface PortChangeResponse {
+  changed: boolean;
+  port: number;
+  old_port: number | null;
+  restart_scheduled: boolean;
+  restart_required: boolean;
+  message?: string;
+}
+
 export interface AdminRoot {
   id: number;
   name: string;

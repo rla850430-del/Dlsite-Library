@@ -394,6 +394,20 @@ const EN: Record<string, string> = {
   "시나리오": "Scenario",
   "제작": "Creator",
   "음악": "Music",
+  "서버 설정": "Server settings",
+  "서버가 사용하는 HTTP 포트를 바꿉니다. 변경하면 config.json 에 저장되고 서버가 새 포트로 자동 재시작되며, 현재 페이지 연결이 끊깁니다. 진행 중인 스캔·AI 번역 작업이 있으면 변경할 수 없습니다. Windows 방화벽 규칙도 새 포트로 갱신됩니다(서버 PC 에 UAC 확인 창이 뜰 수 있음).": "Change the HTTP port the server uses. The new port is saved to config.json and the server restarts automatically on the new port, disconnecting this page. You cannot change it while a scan or AI translation job is running. The Windows firewall rule is also updated to the new port (a UAC prompt may appear on the server PC).",
+  "서버 설정을 불러오는 중…": "Loading server settings…",
+  "현재 포트": "Current port",
+  "새 포트": "New port",
+  "포트는 1~65535 사이의 정수여야 합니다.": "Port must be an integer between 1 and 65535.",
+  "현재 포트와 같아 변경하지 않았습니다.": "Same as the current port; no change made.",
+  "포트를 {port}로 변경했습니다. 서버가 새 포트에서 다시 시작됩니다. 잠시 후 아래 주소로 접속하세요.": "Changed the port to {port}. The server will restart on the new port. Open the address below in a moment.",
+  "설정 파일에 저장했습니다. 서버를 수동으로 재시작하면 새 포트로 동작합니다.": "Saved to the config file. The server will use the new port after a manual restart.",
+  "포트를 변경하지 못했습니다.": "Could not change the port.",
+  "포트 변경 및 재시작": "Change port & restart",
+  "이 실행 방식에서는 설정 파일(config.json)에 포트를 저장할 수 없습니다.": "This run mode cannot save the port to the config file (config.json).",
+  "관리자 토큰을 입력해야 포트를 변경할 수 있습니다.": "Enter the admin token to change the port.",
+  "새 주소 열기": "Open new address",
 };
 
 export default EN;

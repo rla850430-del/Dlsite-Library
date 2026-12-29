@@ -7,15 +7,20 @@ $ErrorActionPreference = 'Stop'
 $paths = Get-DlibPaths
 $cfg = Get-DlibConfig $paths
 $port = [int]$cfg['port']
-$probeHost = Get-DlibProbeHost $cfg
-$baseUrl = "http://${probeHost}:$port"
 $launcher = Join-Path $PSScriptRoot 'launcher.ps1'
 $stopTray = Join-Path $PSScriptRoot 'stop-tray.ps1'
 
 function Get-ServerState {
+  # 관리 화면에서 포트를 바꾸면 config.json 과 server.state.json 이 바뀌므로 매번 다시 읽는다.
+  $cfgNow = Get-DlibConfig $paths
+  $portNow = [int]$cfgNow['port']
+  $inst = Get-DlibInstanceState $paths
+  if ($inst) { $portNow = [int]$inst.Port }
+  $probeHost = Get-DlibProbeHost $cfgNow
+  $baseNow = "http://${probeHost}:$portNow"
   $apiOk = $false
   try {
-    $resp = Invoke-WebRequest -Uri "$baseUrl/api/v1/stats" -UseBasicParsing -TimeoutSec 2
+    $resp = Invoke-WebRequest -Uri "$baseNow/api/v1/stats" -UseBasicParsing -TimeoutSec 2
     if ($resp.StatusCode -eq 200) { $apiOk = $true }
   } catch { }
   $portOpen = $false
@@ -23,7 +28,7 @@ function Get-ServerState {
     $client = $null
     try {
       $client = New-Object System.Net.Sockets.TcpClient
-      $iar = $client.BeginConnect($probeHost, $port, $null, $null)
+      $iar = $client.BeginConnect($probeHost, $portNow, $null, $null)
       if ($iar.AsyncWaitHandle.WaitOne(300)) {
         $client.EndConnect($iar)
         $portOpen = $true
@@ -35,12 +40,12 @@ function Get-ServerState {
     }
   }
   $state = if ($apiOk) { 'running' } elseif ($portOpen) { 'unresponsive' } else { 'stopped' }
-  return [pscustomobject]@{ State = $state; Port = $port; BaseUrl = $baseUrl }
+  return [pscustomobject]@{ State = $state; Port = $portNow; BaseUrl = $baseNow }
 }
 
 $st0 = Get-ServerState
 if ($StatusOnly) {
-  Write-Output ("state={0} port={1} base={2}" -f $st0.State, $port, $baseUrl)
+  Write-Output ("state={0} port={1} base={2}" -f $st0.State, $st0.Port, $st0.BaseUrl)
   exit 0
 }
 
@@ -97,25 +102,26 @@ $script:miStopQuit.Text = '서버 중지 후 트레이 종료'
 [void]$script:menu.Items.Add($script:miStopQuit)
 $script:notify.ContextMenuStrip = $script:menu
 $script:notify.Visible = $true
-$script:notify.Text = "DLsite Library (포트 $port)"
+$script:notify.Text = "DLsite Library (포트 $($st0.Port))"
 
 function Update-Tray {
   $s = Get-ServerState
+  $p = $s.Port
   switch ($s.State) {
     'running' {
       $script:notify.Icon = $script:iconRunning
-      $script:notify.Text = "DLsite Library — 실행 중 (포트 $port)"
-      $script:miStatus.Text = "● 실행 중 · 포트 $port"
+      $script:notify.Text = "DLsite Library — 실행 중 (포트 $p)"
+      $script:miStatus.Text = "● 실행 중 · 포트 $p"
     }
     'unresponsive' {
       $script:notify.Icon = $script:iconUnresponsive
-      $script:notify.Text = "DLsite Library — 응답 없음 (포트 $port)"
-      $script:miStatus.Text = "● 응답 없음 · 포트 $port (포트는 열려 있음)"
+      $script:notify.Text = "DLsite Library — 응답 없음 (포트 $p)"
+      $script:miStatus.Text = "● 응답 없음 · 포트 $p (포트는 열려 있음)"
     }
     default {
       $script:notify.Icon = $script:iconStopped
-      $script:notify.Text = "DLsite Library — 중지됨 (포트 $port)"
-      $script:miStatus.Text = "○ 중지됨 · 포트 $port"
+      $script:notify.Text = "DLsite Library — 중지됨 (포트 $p)"
+      $script:miStatus.Text = "○ 중지됨 · 포트 $p"
     }
   }
   $script:miOpen.Enabled = $true

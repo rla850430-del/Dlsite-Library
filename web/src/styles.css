@@ -2041,6 +2041,32 @@ main {
   min-height: 32px;
   padding: 4px 8px;
 }
+.adm-port-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+.adm-port-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.adm-port-current {
+  font-size: 18px;
+  line-height: 32px;
+}
+.adm-port-input {
+  width: 140px;
+  min-height: 34px;
+  padding: 4px 8px;
+}
+.adm-port-link {
+  text-decoration: none;
+  word-break: break-all;
+}
 .adm-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border);

@@ -9,6 +9,8 @@ import {
   type AdminJobsResponse,
   type AdminRoot,
   type AdminRootsResponse,
+  type PortChangeResponse,
+  type ServerSettingsResponse,
   type StatsResponse,
   type TranslationSettings,
 } from '../api';
@@ -68,6 +70,18 @@ export function AdminPage() {
   const tokenMissing = tokenRequired && trimmedToken === '';
 
   const stats = useAsync<StatsResponse>((signal) => apiRequest<StatsResponse>('/api/v1/stats', { signal }), []);
+  const serverSettings = useAsync<ServerSettingsResponse>(
+    (signal) => apiRequest<ServerSettingsResponse>('/api/v1/admin/server-settings', { signal }),
+    [],
+  );
+  const [portInput, setPortInput] = useState('');
+  const [portBusy, setPortBusy] = useState(false);
+  const [portResult, setPortResult] = useState<{ ok: boolean; text: string; newUrl?: string } | null>(null);
+  // 현재 포트를 입력칸에 한 번만 채워 둔다(사용자가 입력한 값은 덮어쓰지 않음).
+  useEffect(() => {
+    const p = serverSettings.data?.port;
+    if (p != null) setPortInput((v) => (v === '' ? String(p) : v));
+  }, [serverSettings.data]);
   const roots = useAsync<AdminRootsResponse>(
     (signal) => apiRequest<AdminRootsResponse>('/api/v1/admin/roots', { signal }),
     [],
@@ -303,6 +317,55 @@ export function AdminPage() {
     }
   };
 
+  // 서버 포트 변경: config.json 에 저장 후 서버가 새 포트로 자동 재시작된다(진행 중 작업이 있으면 서버가 409 로 거부).
+  const changePort = async () => {
+    if (portBusy) return;
+    const nextPort = Number(portInput.trim());
+    if (!Number.isInteger(nextPort) || nextPort < 1 || nextPort > 65535) {
+      setPortResult({ ok: false, text: t('포트는 1~65535 사이의 정수여야 합니다.') });
+      return;
+    }
+    const currentPort = serverSettings.data?.port ?? null;
+    if (currentPort === nextPort) {
+      setPortResult({ ok: true, text: t('현재 포트와 같아 변경하지 않았습니다.') });
+      return;
+    }
+    const newUrl = new URL(window.location.href);
+    newUrl.port = String(nextPort);
+    setPortBusy(true);
+    setPortResult(null);
+    try {
+      const res = await apiRequest<PortChangeResponse>('/api/v1/admin/server-settings/port', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: { port: nextPort },
+      });
+      if (!res.changed) {
+        setPortResult({ ok: true, text: t('현재 포트와 같아 변경하지 않았습니다.') });
+        return;
+      }
+      if (res.restart_scheduled) {
+        setPortResult({
+          ok: true,
+          text: t('포트를 {port}로 변경했습니다. 서버가 새 포트에서 다시 시작됩니다. 잠시 후 아래 주소로 접속하세요.', {
+            port: String(res.port),
+          }),
+          newUrl: newUrl.toString(),
+        });
+      } else {
+        setPortResult({
+          ok: true,
+          text: res.message || t('설정 파일에 저장했습니다. 서버를 수동으로 재시작하면 새 포트로 동작합니다.'),
+          newUrl: newUrl.toString(),
+        });
+      }
+    } catch (err) {
+      setPortResult({ ok: false, text: (err as Error).message || t('포트를 변경하지 못했습니다.') });
+    } finally {
+      setPortBusy(false);
+    }
+  };
+
   return (
     <div className="page admin-page">
       <h1 className="page-title">{t("관리")}</h1>
@@ -367,6 +430,73 @@ export function AdminPage() {
               <div className="muted">{t("수집은 실행할 때만 동작합니다(예약 없음)")}</div>
             </div>
           </div>
+        )}
+      </section>
+
+      <section className="panel" aria-label={t('서버 설정')}>
+        <h2>{t('서버 설정')}</h2>
+        <p className="muted admin-lead">
+          {t('서버가 사용하는 HTTP 포트를 바꿉니다. 변경하면 config.json 에 저장되고 서버가 새 포트로 자동 재시작되며, 현재 페이지 연결이 끊깁니다. 진행 중인 스캔·AI 번역 작업이 있으면 변경할 수 없습니다. Windows 방화벽 규칙도 새 포트로 갱신됩니다(서버 PC 에 UAC 확인 창이 뜰 수 있음).')}
+        </p>
+        {serverSettings.loading && !serverSettings.data && <Loading label={t('서버 설정을 불러오는 중…')} />}
+        {serverSettings.error && <ErrorBox error={serverSettings.error} onRetry={serverSettings.reload} />}
+        {serverSettings.data && (
+          <>
+            <form
+              className="adm-port-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void changePort();
+              }}
+            >
+              <label className="adm-port-field">
+                <span className="tr-label">{t('현재 포트')}</span>
+                <strong className="adm-port-current">{serverSettings.data.port ?? '-'}</strong>
+              </label>
+              <label className="adm-port-field">
+                <span className="tr-label">{t('새 포트')}</span>
+                <input
+                  type="number"
+                  className="input adm-port-input"
+                  min={1}
+                  max={65535}
+                  step={1}
+                  inputMode="numeric"
+                  value={portInput}
+                  onChange={(e) => setPortInput(e.target.value)}
+                  disabled={portBusy || tokenMissing || !serverSettings.data.can_change_port}
+                  aria-label={t('새 포트')}
+                />
+              </label>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={
+                  portBusy ||
+                  tokenMissing ||
+                  !serverSettings.data.can_change_port ||
+                  portInput.trim() === '' ||
+                  Number(portInput) === serverSettings.data.port
+                }
+              >
+                {portBusy ? t('변경 중…') : t('포트 변경 및 재시작')}
+              </button>
+            </form>
+            {!serverSettings.data.can_change_port && (
+              <p className="muted tr-hint">{t('이 실행 방식에서는 설정 파일(config.json)에 포트를 저장할 수 없습니다.')}</p>
+            )}
+            {tokenMissing && <p className="muted tr-hint">{t('관리자 토큰을 입력해야 포트를 변경할 수 있습니다.')}</p>}
+            {portResult && (
+              <div className={`tr-result ${portResult.ok ? 'tr-result-ok' : 'tr-result-error'}`} role="status">
+                <span>{portResult.text}</span>
+                {portResult.newUrl && (
+                  <a className="btn btn-ghost adm-port-link" href={portResult.newUrl}>
+                    {t('새 주소 열기')}: {portResult.newUrl}
+                  </a>
+                )}
+              </div>
+            )}
+          </>
         )}
       </section>
 

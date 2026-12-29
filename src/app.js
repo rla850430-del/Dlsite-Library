@@ -80,6 +80,12 @@ import {
 import { FILE_TRANSLATION_KINDS } from './services/file-translations.js';
 import { serveStatic } from './static.js';
 import { DEFAULT_LANG, normalizeLang, parseLangParam } from './lang.js';
+import {
+  checkPortAvailable,
+  describeServerSettings,
+  parsePortNumber,
+  writeConfigPort,
+} from './services/server-settings.js';
 
 const DEFAULT_WEB_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'web', 'dist');
 const DEFAULT_TRANSLATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'translations');
@@ -347,7 +353,7 @@ function getMediaFile(db, fileId) {
   return row;
 }
 
-export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
+export function buildRouter({ db, config, openLocal, pickFolder, restartServer } = {}) {
   const router = new Router();
   const translationsDir = config?.translationsDir || DEFAULT_TRANSLATIONS_DIR;
   const backupDirRoot = config?.backupDir || DEFAULT_BACKUP_DIR;
@@ -926,6 +932,89 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
   });
 
   // ---------- 관리 ----------
+  // 서버 설정(포트): 조회는 토큰 없이, 변경은 DLIB_ADMIN_TOKEN 설정 시 토큰 필요.
+  // 포트를 바꾸면 config.json 에 저장하고, 주입된 restartServer 로 서버를 새 포트에서 재기동한다.
+  router.get('/api/v1/admin/server-settings', () => ({
+    body: {
+      ...describeServerSettings(config),
+      restart_supported: typeof restartServer === 'function',
+    },
+  }));
+
+  router.post('/api/v1/admin/server-settings/port', async (ctx) => {
+    assertAdminToken(ctx, config);
+    const body = await readJsonBody(ctx.req);
+    if (!isPlainObject(body)) throw validationError('요청 본문은 JSON 객체여야 합니다.');
+    const allowed = ['port'];
+    for (const k of Object.keys(body)) {
+      if (!allowed.includes(k)) throw validationError(`허용되지 않은 필드입니다: ${k}`, { field: k, allowed });
+    }
+    const newPort = parsePortNumber(body.port);
+    const current = describeServerSettings(config);
+    const configPath = typeof config?.configPath === 'string' ? config.configPath : '';
+    if (!configPath) {
+      throw new AppError(400, 'PORT_UNSUPPORTED', '이 실행 방식에서는 설정 파일(config.json)에 포트를 저장할 수 없습니다.');
+    }
+    const currentPort = current.port;
+    if (currentPort !== null && newPort === currentPort) {
+      return {
+        body: { changed: false, port: newPort, old_port: currentPort, restart_scheduled: false, restart_required: false },
+      };
+    }
+    // 진행 중인 스캔·AI 번역 작업이 있으면 재시작으로 끊기지 않도록 변경을 거부한다.
+    const runningScanJobs = db
+      .prepare("SELECT COUNT(*) AS c FROM scan_jobs WHERE status IN ('queued', 'running')")
+      .get().c;
+    const runningAiJobs = listAiJobs(path.join(translationsDir, 'ai-jobs')).filter(
+      (j) => j.status === 'running' || j.status === 'queued',
+    ).length;
+    if (runningScanJobs > 0 || runningAiJobs > 0) {
+      const what = runningScanJobs > 0 ? '스캔 작업' : 'AI 번역 작업';
+      throw new AppError(
+        409,
+        'JOBS_RUNNING',
+        `진행 중인 ${what}이(가) 있어 포트를 변경할 수 없습니다. 작업이 끝나거나 중단된 뒤 다시 시도하세요.`,
+        { running_scan_jobs: runningScanJobs, running_ai_jobs: runningAiJobs },
+      );
+    }
+    const host = typeof config?.host === 'string' && config.host ? config.host : '0.0.0.0';
+    let available = false;
+    try {
+      available = await checkPortAvailable(newPort, host);
+    } catch (err) {
+      throw new AppError(400, 'PORT_UNAVAILABLE', `포트 ${newPort} 을(를) 확인하지 못했습니다: ${err.message}`, {
+        field: 'port',
+      });
+    }
+    if (!available) {
+      throw conflict(`포트 ${newPort} 을(를) 사용할 수 없습니다. 다른 프로그램이 사용 중이거나 사용할 수 없는 포트입니다.`, {
+        field: 'port',
+        port: newPort,
+      });
+    }
+    writeConfigPort(configPath, newPort);
+    let restartScheduled = false;
+    if (typeof restartServer === 'function') {
+      try {
+        restartScheduled = restartServer({ oldPort: currentPort, newPort, configPath }) !== false;
+      } catch (err) {
+        console.error(`[server-settings] 재시작 예약 실패: ${err.message}`);
+      }
+    }
+    return {
+      body: {
+        changed: true,
+        port: newPort,
+        old_port: currentPort,
+        restart_scheduled: restartScheduled,
+        restart_required: !restartScheduled,
+        ...(restartScheduled
+          ? {}
+          : { message: '설정 파일에 저장했습니다. 서버를 수동으로 재시작하면 새 포트로 동작합니다.' }),
+      },
+    };
+  });
+
   // 쓰기(스캔 시작·메타 재수집)는 DLIB_ADMIN_TOKEN 설정 시 토큰을 요구하고, 조회(작업·로그)는 토큰 없이 허용한다.
   router.get('/api/v1/admin/jobs', (ctx) => {
     const limit = parseOptionalInt(ctx.query, 'limit', { min: 1, max: 50 }) ?? 10;
@@ -1126,9 +1215,9 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
   return router;
 }
 
-export function createApp({ db, config = {}, openLocal, pickFolder } = {}) {
+export function createApp({ db, config = {}, openLocal, pickFolder, restartServer } = {}) {
   if (!db) throw new Error('createApp requires db');
-  const router = buildRouter({ db, config, openLocal, pickFolder });
+  const router = buildRouter({ db, config, openLocal, pickFolder, restartServer });
   const webDistDir = config.webDistDir === undefined ? DEFAULT_WEB_DIST : config.webDistDir;
   const handler = (req, res) => {
     const method = (req.method || 'GET').toUpperCase();

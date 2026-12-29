@@ -76,6 +76,7 @@ export async function startServer(env, opts = {}) {
     },
     openLocal: opts.openLocal,
     pickFolder: opts.pickFolder,
+    restartServer: opts.restartServer,
   });
   const server = http.createServer(app.handler);
   const host = opts.host || '127.0.0.1';

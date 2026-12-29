@@ -67,3 +67,25 @@ function Get-DlibProbeHost {
   if ($h -eq '0.0.0.0' -or $h -eq '::' -or $h -eq '*') { return '127.0.0.1' }
   return $h
 }
+
+# 실행 중인 서버가 남긴 상태 파일(<데이터 폴더>\server.state.json)을 읽어 실제 PID·포트를 돌려준다.
+# - config.json 의 port 를 실행 중에 바꾼 경우에도 실제로 떠 있는 서버를 찾기 위해 사용한다.
+# - PID 가 살아 있는 node(src\server.js) 가 아니면 무효(잔여 파일)로 보고 $null.
+function Get-DlibInstanceState {
+  param($Paths)
+  $file = Join-Path $Paths.DataRoot 'server.state.json'
+  if (-not (Test-Path -LiteralPath $file)) { return $null }
+  try {
+    $raw = Get-Content -LiteralPath $file -Raw -Encoding UTF8
+    $j = $raw | ConvertFrom-Json
+    $procId = 0
+    if (-not [int]::TryParse("$($j.pid)", [ref]$procId) -or $procId -le 0) { return $null }
+    $p = Get-CimInstance Win32_Process -Filter "ProcessId=$procId" -ErrorAction SilentlyContinue
+    if (-not $p -or $p.Name -ne 'node.exe' -or "$($p.CommandLine)" -notmatch 'src[\\/]server\.js') { return $null }
+    $portNum = 0
+    if (-not [int]::TryParse("$($j.port)", [ref]$portNum) -or $portNum -lt 1 -or $portNum -gt 65535) { return $null }
+    return [pscustomobject]@{ Pid = $procId; Port = $portNum; Host = "$($j.host)"; StateFile = $file }
+  } catch {
+    return $null
+  }
+}

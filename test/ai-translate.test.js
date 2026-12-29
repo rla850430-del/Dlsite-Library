@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { createEnv, startServer, api } from './helpers.js';
 import { AiParseError, buildTranslationPrompt, isValidAiJobId, parseTranslationsText, resolveOpenCodeBin } from '../src/services/ai-translate.js';
@@ -1007,6 +1008,64 @@ test('AI 번역: 언어 선택(lang) — 언어별 저장·통계·조회, 언�
     assert.match(buildTranslationPrompt('titles', [{ id: 1, text: 'x' }], 'en'), /영어/);
     assert.match(buildTranslationPrompt('files', [{ id: 1, text: 'x.mp3' }], 'zh'), /중국어\(간체\)/);
     assert.match(buildTranslationPrompt('titles', [{ id: 1, text: 'x' }], 'ja'), /일본어/);
+  } finally {
+    if (srv) await srv.close();
+    env.cleanup();
+  }
+});
+
+test('서버 포트 변경: 실행 중인 AI 번역 작업이 있으면 409 로 거부하고, 작업이 끝나면 변경·재시작 예약', async () => {
+  const env = createEnv();
+  const { db } = env;
+  let srv;
+  try {
+    db.prepare("INSERT INTO tags (source, name) VALUES ('dlsite', '耳かき')").run();
+    const cliPath = setupFake(env, { mode: 'slow', slowMs: 2500 });
+    const configPath = path.join(env.dir, 'config.json');
+    fs.writeFileSync(configPath, JSON.stringify({ host: '127.0.0.1', port: 18030, admin_token: 'keep' }, null, 2), 'utf8');
+    const restarts = [];
+    srv = await startServer(env, {
+      opencodeBin: cliPath,
+      opencodeBatchSize: 1,
+      config: { port: 18030, host: '127.0.0.1', configPath },
+      restartServer: (info) => {
+        restarts.push(info);
+        return true;
+      },
+    });
+    const started = await api(srv.baseUrl, 'POST', '/api/v1/translations/ai/jobs', { body: { types: ['tags'], limit: 1 } });
+    assert.equal(started.status, 202, started.text);
+
+    // 실행 중인 AI 작업이 있으면 포트 변경 거부(설정 파일·재시작 모두 손대지 않음)
+    const blocked = await api(srv.baseUrl, 'POST', '/api/v1/admin/server-settings/port', { body: { port: 18031 } });
+    assert.equal(blocked.status, 409, blocked.text);
+    assert.equal(blocked.json.error.code, 'JOBS_RUNNING');
+    assert.equal(blocked.json.error.details.running_ai_jobs, 1);
+    assert.deepEqual(restarts, []);
+    assert.equal(JSON.parse(fs.readFileSync(configPath, 'utf8')).port, 18030);
+
+    // 작업을 중단해 끝나면 변경·재시작 예약 허용
+    const cancel = await api(srv.baseUrl, 'POST', `/api/v1/translations/ai/jobs/${started.json.job_id}/cancel`, { body: {} });
+    assert.equal(cancel.status, 200, cancel.text);
+    const done = await waitJob(srv.baseUrl, started.json.job_id);
+    assert.equal(done.status, 'cancelled');
+
+    const freePort = await new Promise((resolve, reject) => {
+      const s = net.createServer();
+      s.once('error', reject);
+      s.listen(0, '127.0.0.1', () => {
+        const p = s.address().port;
+        s.close(() => resolve(p));
+      });
+    });
+    const ok = await api(srv.baseUrl, 'POST', '/api/v1/admin/server-settings/port', { body: { port: freePort } });
+    assert.equal(ok.status, 200, ok.text);
+    assert.equal(ok.json.changed, true);
+    assert.equal(ok.json.restart_scheduled, true);
+    assert.equal(restarts.length, 1);
+    assert.deepEqual(restarts[0], { oldPort: 18030, newPort: freePort, configPath });
+    const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    assert.deepEqual(saved, { host: '127.0.0.1', port: freePort, admin_token: 'keep' });
   } finally {
     if (srv) await srv.close();
     env.cleanup();
