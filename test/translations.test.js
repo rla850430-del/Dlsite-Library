@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createEnv, startServer, api } from './helpers.js';
 import { rebuildAllFts } from '../src/services/fts.js';
+import { getWorkDetailById, listWorks } from '../src/services/works.js';
+import { applyFileTranslationBatch } from '../src/services/file-translations.js';
 import {
   applyTranslationImport,
   buildExportArchive,
@@ -482,6 +484,7 @@ test('앱 내 번역 내보내기 API: 현황·생성·목록·파일/ZIP 다운
       assert.equal(stats0.status, 200);
       const zeroKind = { total: 0, translated: 0, untranslated: 0, changed: 0 };
       assert.deepEqual(stats0.json, {
+        lang: 'ko',
         titles: { total: 3, translated: 0, untranslated: 3, changed: 0 },
         tags: { total: 1, translated: 0, untranslated: 1, changed: 0 },
         series: { total: 1, translated: 0, untranslated: 1, changed: 0 },
@@ -532,8 +535,10 @@ test('앱 내 번역 내보내기 API: 현황·생성·목록·파일/ZIP 다운
       assert.equal(item.batch, batch1);
       assert.equal(item.dir_name, `export-${batch1}`);
       assert.deepEqual(item.counts, { titles: 3, tags: 1, series: 1 });
+      assert.equal(item.lang, 'ko');
       assert.deepEqual(item.options, {
         types: ['titles', 'tags', 'series'],
+        lang: 'ko',
         all: false,
         include_changed: false,
         since_last_export: false,
@@ -812,6 +817,123 @@ test('앱 내 내보내기 파일 검증: 허용 형식·경로 이탈 차단·4
     }
     assert.equal(buildExportArchive(root, '20990101-000099'), null);
     assert.equal(buildExportArchive(root, '../evil'), null);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('다국어 번역: 언어별 저장·조회·통계·내보내기/가져오기·검색, 기존 ko와 분리', async () => {
+  const env = createEnv();
+  const { db, rootId } = env;
+  try {
+    const w1 = Number(
+      db.prepare("INSERT INTO works (work_code, storage_root_id, rel_path, title) VALUES ('RJ91000001', ?, 'A/작품1', '原題1')").run(rootId)
+        .lastInsertRowid,
+    );
+    const w2 = Number(
+      db.prepare("INSERT INTO works (work_code, storage_root_id, rel_path, title) VALUES ('RJ91000002', ?, 'A/작품2', '原題2')").run(rootId)
+        .lastInsertRowid,
+    );
+    const t1 = Number(db.prepare("INSERT INTO tags (source, name) VALUES ('dlsite', '耳かき')").run().lastInsertRowid);
+    db.prepare('INSERT INTO work_tags (work_id, tag_id) VALUES (?, ?)').run(w1, t1);
+    const s1 = Number(db.prepare("INSERT INTO series (source, name) VALUES ('dlsite', 'シリーズ')").run().lastInsertRowid);
+    db.prepare('UPDATE works SET series_id = ? WHERE id = ?').run(s1, w1);
+    const f1 = Number(
+      db
+        .prepare(
+          `INSERT INTO media_files (work_id, storage_root_id, rel_path, file_name, ext, media_kind, size_bytes)
+           VALUES (?, ?, 'A/トラック.mp3', 'トラック.mp3', 'mp3', 'audio', 10)`,
+        )
+        .run(w1, rootId).lastInsertRowid,
+    );
+
+    // zh 로 가져오기 (제목·태그·시리즈 + md 마커)
+    const mdZh = [
+      `<!-- dlib:titles:${w1}:RJ91000001 -->`,
+      '<!-- dlib:ko:start -->',
+      'Chinese Title',
+      '<!-- dlib:ko:end -->',
+      `<!-- dlib:tags:${t1} -->`,
+      '<!-- dlib:ko:start -->',
+      '掏耳朵',
+      '<!-- dlib:ko:end -->',
+      `<!-- dlib:series:${s1} -->`,
+      '<!-- dlib:ko:start -->',
+      '系列名',
+      '<!-- dlib:ko:end -->',
+      '',
+    ].join('\n');
+    const planZh = planTranslationImport(db, [{ name: 'zh.md', text: mdZh }], { lang: 'zh' });
+    assert.equal(planZh.lang, 'zh');
+    assert.equal(planZh.totals.new, 3);
+    const applyZh = applyTranslationImport(db, planZh, { now: new Date('2026-01-01T00:00:00Z') });
+    assert.equal(applyZh.applied, 3);
+    // ko 는 아직 없음(언어별 분리)
+    const detZh = getWorkDetailById(db, w1, 'zh');
+    assert.equal(detZh.title_ko, 'Chinese Title');
+    assert.equal(detZh.tags[0].name_ko, '掏耳朵');
+    assert.equal(detZh.series.name_ko, '系列名');
+    assert.equal(getWorkDetailById(db, w1, 'ko').title_ko, null);
+    assert.equal(getWorkDetailById(db, w1, 'ko').tags[0].name_ko, null);
+    // 통계 분리
+    assert.equal(getTranslationStats(db, 'zh').titles.translated, 1);
+    assert.equal(getTranslationStats(db, 'ko').titles.translated, 0);
+    assert.equal(getTranslationStats(db, 'zh').tags.translated, 1);
+    assert.equal(getTranslationStats(db, 'zh').series.translated, 1);
+    // 파일명도 언어별로 저장
+    applyFileTranslationBatch(db, [{ id: f1, text: 'トラック.mp3', value: '音轨.mp3' }], { lang: 'zh' });
+    applyFileTranslationBatch(db, [{ id: f1, text: 'トラック.mp3', value: 'Track KO.mp3' }], { lang: 'ko' });
+    assert.equal(getWorkDetailById(db, w1, 'zh').media_files.audio[0].file_name_ko, '音轨.mp3');
+    assert.equal(getWorkDetailById(db, w1, 'ko').media_files.audio[0].file_name_ko, 'Track KO.mp3');
+    assert.equal(getTranslationStats(db, 'zh').files.translated, 1);
+    // FTS/검색은 언어와 무관하게 모든 언어 번역문을 검색한다
+    const found = listWorks(db, new URLSearchParams('q=Chinese'), 'ko');
+    assert.deepEqual(found.items.map((w) => w.id), [w1]);
+    // zh 내보내기: w2 만 미번역, manifest.lang=zh, history.lang=zh
+    const root = path.join(env.dir, 'translations-i18n');
+    const histZh = path.join(root, 'history');
+    const exZh = exportTranslations(db, {
+      outDir: path.join(root, 'export-20990101-000001'),
+      historyDir: histZh,
+      types: ['titles'],
+      lang: 'zh',
+      batch: '20990101-000001',
+      now: new Date('2099-01-01T00:00:00Z'),
+    });
+    assert.equal(exZh.manifest.lang, 'zh');
+    assert.deepEqual(exZh.targets.titles.map((t) => t.id), [w2]);
+    // ko since_last_export: zh 이력(histZh)은 ko 를 제외하지 않는다 → ko 번역이 없으므로 w1, w2 모두 대상
+    const exKo = exportTranslations(db, {
+      outDir: path.join(root, 'export-20990101-000002'),
+      historyDir: histZh,
+      types: ['titles'],
+      lang: 'ko',
+      sinceLastExport: true,
+      batch: '20990101-000002',
+      now: new Date('2099-01-01T00:00:00Z'),
+    });
+    assert.deepEqual(exKo.targets.titles.map((t) => t.id), [w1, w2]);
+    // ko 전체 내보내기(이력과 무관)
+    const exKoAll = exportTranslations(db, {
+      outDir: path.join(root, 'export-20990101-000003'),
+      historyDir: histZh,
+      types: ['titles'],
+      lang: 'ko',
+      batch: '20990101-000003',
+      now: new Date('2099-01-01T00:00:00Z'),
+    });
+    assert.deepEqual(exKoAll.targets.titles.map((t) => t.id), [w1, w2]);
+    // zh since_last_export: zh 이력에 이미 내보낸 w2 는 제외 → 내보낼 항목 없음
+    const exZh2 = exportTranslations(db, {
+      outDir: path.join(root, 'export-20990101-000004'),
+      historyDir: histZh,
+      types: ['titles'],
+      lang: 'zh',
+      sinceLastExport: true,
+      batch: '20990101-000004',
+      now: new Date('2099-01-01T00:00:00Z'),
+    });
+    assert.equal(exZh2.batch, null);
   } finally {
     env.cleanup();
   }

@@ -5,31 +5,29 @@ export function rebuildFtsForWork(db, workId) {
     .prepare(
       `SELECT w.id, w.work_code, w.title, w.circle_id, w.series_id,
               c.name AS circle_name, s.name AS series_name,
-              tt.title_ko AS title_ko, st.name_ko AS series_name_ko,
+              (SELECT GROUP_CONCAT(tt.title_ko, ' ') FROM work_title_translations tt WHERE tt.work_id = w.id) AS title_tr,
+              (SELECT GROUP_CONCAT(st.name_ko, ' ') FROM series_translations st WHERE st.series_id = w.series_id) AS series_tr,
               us.memo AS memo
          FROM works w
          LEFT JOIN circles c ON c.id = w.circle_id
          LEFT JOIN series s ON s.id = w.series_id
-         LEFT JOIN series_translations st ON st.series_id = s.id
-         LEFT JOIN work_title_translations tt ON tt.work_id = w.id
          LEFT JOIN work_user_state us ON us.work_id = w.id
         WHERE w.id = ?`,
     )
     .get(workId);
   if (!work) return;
 
-  // 한국어 번역이 있으면 원문과 함께 색인한다(원문 검색 유지 + 한국어 검색 지원)
-  const titleText = [work.title, work.title_ko].filter(Boolean).join(' ');
-  const seriesText = [work.series_name, work.series_name_ko].filter(Boolean).join(' ');
+  // 원문 + 모든 언어 번역을 함께 색인한다(원문 검색 유지 + 언어와 무관하게 번역문 검색 지원)
+  const titleText = [work.title, work.title_tr].filter(Boolean).join(' ');
+  const seriesText = [work.series_name, work.series_tr].filter(Boolean).join(' ');
   const tags = db
     .prepare(
-      `SELECT t.name, tg.name_ko AS name_ko
+      `SELECT t.name, (SELECT GROUP_CONCAT(tg.name_ko, ' ') FROM tag_translations tg WHERE tg.tag_id = t.id) AS name_tr
          FROM work_tags wt JOIN tags t ON t.id = wt.tag_id
-         LEFT JOIN tag_translations tg ON tg.tag_id = t.id
         WHERE wt.work_id = ? ORDER BY t.name`,
     )
     .all(workId)
-    .flatMap((r) => [r.name, r.name_ko])
+    .flatMap((r) => [r.name, r.name_tr])
     .filter(Boolean);
   const people = db
     .prepare(

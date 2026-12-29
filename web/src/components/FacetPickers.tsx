@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { apiRequest, qs, type CircleFacet, type TagFacet } from '../api';
 import { useAsync, useDebouncedValue } from '../hooks';
+import { useT } from '../i18n';
 import { tagNameCacheSave } from '../settings';
 
 export interface SelectedTag {
@@ -20,6 +21,7 @@ export function TagMultiPicker({
   onChange: (next: SelectedTag[]) => void;
   hint?: string;
 }) {
+  const t = useT();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const dq = useDebouncedValue(q.trim(), 250);
@@ -31,7 +33,7 @@ export function TagMultiPicker({
         `/api/v1/tags${qs(dq === '' ? { limit: 30 } : { q: dq, limit: 20 })}`,
         { signal },
       );
-      const cache = Object.fromEntries(res.items.map((t) => [String(t.id), t.name_ko || t.name]));
+      const cache = Object.fromEntries(res.items.map((tag) => [String(tag.id), tag.name_ko || tag.name]));
       try {
         tagNameCacheSave({ ...JSON.parse(window.localStorage.getItem('dlib.tagNames') || '{}'), ...cache });
       } catch {
@@ -43,8 +45,8 @@ export function TagMultiPicker({
   );
   const isPreview = dq === '';
 
-  const add = (t: { id: number; name: string; name_ko?: string | null }) => {
-    if (!selected.some((s) => s.id === t.id)) onChange([...selected, { id: t.id, name: t.name_ko || t.name }]);
+  const add = (tag: { id: number; name: string; name_ko?: string | null }) => {
+    if (!selected.some((s) => s.id === tag.id)) onChange([...selected, { id: tag.id, name: tag.name_ko || tag.name }]);
     setQ('');
   };
 
@@ -56,15 +58,15 @@ export function TagMultiPicker({
       </div>
       {selected.length > 0 && (
         <div className="chips">
-          {selected.map((t) => (
+          {selected.map((tag) => (
             <button
-              key={t.id}
+              key={tag.id}
               type="button"
               className="chip chip-active"
-              title="클릭하여 제거"
-              onClick={() => onChange(selected.filter((s) => s.id !== t.id))}
+              title={t('클릭하여 제거')}
+              onClick={() => onChange(selected.filter((s) => s.id !== tag.id))}
             >
-              {t.name} <span aria-hidden="true">×</span>
+              {tag.name} <span aria-hidden="true">×</span>
             </button>
           ))}
         </div>
@@ -74,7 +76,7 @@ export function TagMultiPicker({
           type="search"
           className="input"
           value={q}
-          placeholder={`${label} 검색 또는 미리보기에서 선택`}
+          placeholder={t('{label} 검색 또는 미리보기에서 선택', { label })}
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           onChange={(e) => setQ(e.target.value)}
@@ -86,25 +88,25 @@ export function TagMultiPicker({
           }}
         />
         {open && (
-          <div className="facet-dropdown" role="listbox" aria-label={`${label} 태그 목록`}>
-            {isPreview && <div className="facet-note facet-note-head">태그 미리보기 (많이 쓰는 순) · 클릭하여 선택</div>}
-            {loading && <div className="facet-note">{isPreview ? '불러오는 중…' : '검색 중…'}</div>}
+          <div className="facet-dropdown" role="listbox" aria-label={t('{label} 태그 목록', { label })}>
+            {isPreview && <div className="facet-note facet-note-head">{t('태그 미리보기 (많이 쓰는 순) · 클릭하여 선택')}</div>}
+            {loading && <div className="facet-note">{isPreview ? t('불러오는 중…') : t('검색 중…')}</div>}
             {error && <div className="facet-note">{error.message}</div>}
             {!loading && !error && data && data.length === 0 && (
-              <div className="facet-note">{isPreview ? '표시할 태그가 없습니다.' : '일치하는 태그가 없습니다.'}</div>
+              <div className="facet-note">{isPreview ? t('표시할 태그가 없습니다.') : t('일치하는 태그가 없습니다.')}</div>
             )}
-            {data?.map((t) => (
+            {data?.map((tag) => (
               <button
-                key={t.id}
+                key={tag.id}
                 type="button"
                 role="option"
-                aria-selected={selected.some((s) => s.id === t.id)}
+                aria-selected={selected.some((s) => s.id === tag.id)}
                 className="facet-option"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => add(t)}
+                onClick={() => add(tag)}
               >
-                <span title={t.name_ko ? t.name : undefined}>{t.name_ko || t.name}</span>
-                <span className="facet-count">{t.work_count}</span>
+                <span title={tag.name_ko ? tag.name : undefined}>{tag.name_ko || tag.name}</span>
+                <span className="facet-count">{tag.work_count}</span>
               </button>
             ))}
           </div>
@@ -116,6 +118,7 @@ export function TagMultiPicker({
 
 // 서클 단일 선택/자동완성 (circle_id)
 export function CirclePicker({ selected, onChange }: { selected: SelectedTag | null; onChange: (next: SelectedTag | null) => void }) {
+  const t = useT();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const dq = useDebouncedValue(q.trim(), 250);
@@ -136,13 +139,13 @@ export function CirclePicker({ selected, onChange }: { selected: SelectedTag | n
 
   return (
     <div className="facet-picker">
-      <div className="facet-label">서클</div>
+      <div className="facet-label">{t('서클')}</div>
       {selected && (
         <div className="chips">
           <button
             type="button"
             className="chip chip-active"
-            title="클릭하여 제거"
+            title={t('클릭하여 제거')}
             onClick={() => onChange(null)}
           >
             {selected.name} <span aria-hidden="true">×</span>
@@ -154,7 +157,7 @@ export function CirclePicker({ selected, onChange }: { selected: SelectedTag | n
           type="search"
           className="input"
           value={q}
-          placeholder={selected ? '다른 서클 검색 또는 미리보기에서 선택' : '서클 검색 또는 미리보기에서 선택'}
+          placeholder={selected ? t('다른 서클 검색 또는 미리보기에서 선택') : t('서클 검색 또는 미리보기에서 선택')}
           onFocus={() => {
             if (blurTimer.current) window.clearTimeout(blurTimer.current);
             setOpen(true);
@@ -165,12 +168,12 @@ export function CirclePicker({ selected, onChange }: { selected: SelectedTag | n
           onChange={(e) => setQ(e.target.value)}
         />
         {open && (
-          <div className="facet-dropdown" role="listbox" aria-label="서클 목록">
-            {isPreview && <div className="facet-note facet-note-head">서클 미리보기 (작품 많은 순) · 클릭하여 선택</div>}
-            {loading && <div className="facet-note">{isPreview ? '불러오는 중…' : '검색 중…'}</div>}
+          <div className="facet-dropdown" role="listbox" aria-label={t('서클 목록')}>
+            {isPreview && <div className="facet-note facet-note-head">{t('서클 미리보기 (작품 많은 순) · 클릭하여 선택')}</div>}
+            {loading && <div className="facet-note">{isPreview ? t('불러오는 중…') : t('검색 중…')}</div>}
             {error && <div className="facet-note">{error.message}</div>}
             {!loading && !error && data && data.length === 0 && (
-              <div className="facet-note">{isPreview ? '표시할 서클이 없습니다.' : '일치하는 서클이 없습니다.'}</div>
+              <div className="facet-note">{isPreview ? t('표시할 서클이 없습니다.') : t('일치하는 서클이 없습니다.')}</div>
             )}
             {data?.map((c) => (
               <button

@@ -79,6 +79,7 @@ import {
 } from './services/ai-translate.js';
 import { FILE_TRANSLATION_KINDS } from './services/file-translations.js';
 import { serveStatic } from './static.js';
+import { DEFAULT_LANG, normalizeLang, parseLangParam } from './lang.js';
 
 const DEFAULT_WEB_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'web', 'dist');
 const DEFAULT_TRANSLATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'translations');
@@ -167,9 +168,17 @@ function validateProgressBody(body) {
   return out;
 }
 
+function normalizeBodyLang(raw, field = 'lang', fallback = DEFAULT_LANG) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  if (typeof raw !== 'string') throw validationError('lang 은 ko, zh, ja, en 중 하나여야 합니다.', { field });
+  const lang = normalizeLang(raw);
+  if (!lang) throw validationError(`허용되지 않은 언어입니다: ${raw}`, { field, allowed: ['ko', 'zh', 'ja', 'en'] });
+  return lang;
+}
+
 function validateExportBody(body) {
   if (!isPlainObject(body)) throw validationError('요청 본문은 JSON 객체여야 합니다.');
-  const allowed = ['types', 'all', 'include_changed', 'since_last_export', 'chunk_size'];
+  const allowed = ['types', 'all', 'include_changed', 'since_last_export', 'chunk_size', 'lang'];
   for (const k of Object.keys(body)) {
     if (!allowed.includes(k)) throw validationError(`허용되지 않은 필드입니다: ${k}`, { field: k, allowed });
   }
@@ -206,6 +215,7 @@ function validateExportBody(body) {
     includeChanged: body.include_changed === true,
     sinceLastExport: body.since_last_export === true,
     chunkSize,
+    lang: normalizeBodyLang(body.lang),
   };
 }
 
@@ -233,7 +243,7 @@ function assertAdminToken(ctx, config) {
 
 function validateImportPreviewJson(body) {
   if (!isPlainObject(body)) throw validationError('요청 본문은 JSON 객체여야 합니다.');
-  const allowed = ['batch', 'overwrite'];
+  const allowed = ['batch', 'overwrite', 'lang'];
   for (const k of Object.keys(body)) {
     if (!allowed.includes(k)) throw validationError(`허용되지 않은 필드입니다: ${k}`, { field: k, allowed });
   }
@@ -243,7 +253,7 @@ function validateImportPreviewJson(body) {
   if (body.overwrite !== undefined && typeof body.overwrite !== 'boolean') {
     throw validationError('overwrite 는 boolean 이어야 합니다.', { field: 'overwrite' });
   }
-  return { batch: body.batch, overwrite: body.overwrite === true };
+  return { batch: body.batch, overwrite: body.overwrite === true, lang: normalizeBodyLang(body.lang) };
 }
 
 function validateImportApplyBody(body) {
@@ -265,7 +275,7 @@ const AI_SCOPES = ['untranslated', 'changed'];
 
 function validateAiJobBody(body) {
   if (!isPlainObject(body)) throw validationError('요청 본문은 JSON 객체여야 합니다.');
-  const allowed = ['types', 'scope', 'limit', 'model', 'all', 'file_kinds'];
+  const allowed = ['types', 'scope', 'limit', 'model', 'all', 'file_kinds', 'lang'];
   for (const k of Object.keys(body)) {
     if (!allowed.includes(k)) throw validationError(`허용되지 않은 필드입니다: ${k}`, { field: k, allowed });
   }
@@ -328,7 +338,7 @@ function validateAiJobBody(body) {
   if (body.all !== undefined && typeof body.all !== 'boolean') {
     throw validationError('all 은 boolean 이어야 합니다.', { field: 'all' });
   }
-  return { types, scope, limit, model, all: body.all === true, fileKinds };
+  return { types, scope, limit, model, all: body.all === true, fileKinds, lang: normalizeBodyLang(body.lang) };
 }
 
 function getMediaFile(db, fileId) {
@@ -343,19 +353,21 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
   const backupDirRoot = config?.backupDir || DEFAULT_BACKUP_DIR;
 
   // ---------- 작품 ----------
-  router.get('/api/v1/works', (ctx) => ({ body: listWorks(db, ctx.query) }));
+  router.get('/api/v1/works', (ctx) => ({ body: listWorks(db, ctx.query, parseLangParam(ctx.query)) }));
 
-  router.get('/api/v1/works/by-code/:work_code', (ctx) => ({ body: getWorkDetailByCode(db, ctx.params.work_code) }));
+  router.get('/api/v1/works/by-code/:work_code', (ctx) => ({
+    body: getWorkDetailByCode(db, ctx.params.work_code, parseLangParam(ctx.query)),
+  }));
 
   router.get('/api/v1/works/:id', (ctx) => {
     const id = parseIntParam(ctx.params, 'id');
-    return { body: getWorkDetailById(db, id) };
+    return { body: getWorkDetailById(db, id, parseLangParam(ctx.query)) };
   });
 
   router.patch('/api/v1/works/:id/state', async (ctx) => {
     const id = parseIntParam(ctx.params, 'id');
     const body = await readJsonBody(ctx.req);
-    return { body: updateWorkState(db, id, body) };
+    return { body: updateWorkState(db, id, body, parseLangParam(ctx.query)) };
   });
 
   router.post('/api/v1/works/:id/tags', async (ctx) => {
@@ -384,7 +396,7 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
       body = await readJsonBody(ctx.req);
     }
     if (!isPlainObject(body)) throw validationError('요청 본문은 JSON 객체여야 합니다.');
-    const allowed = ['model'];
+    const allowed = ['model', 'lang'];
     for (const k of Object.keys(body)) {
       if (!allowed.includes(k)) throw validationError(`허용되지 않은 필드입니다: ${k}`, { field: k, allowed });
     }
@@ -394,7 +406,8 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
       }
     }
     const model = typeof body.model === 'string' ? body.model.trim() : '';
-    const result = await translateWorkFiles(db, { ...config, backupDir: backupDirRoot }, id, { model });
+    const lang = normalizeBodyLang(body.lang);
+    const result = await translateWorkFiles(db, { ...config, backupDir: backupDirRoot }, id, { model, lang });
     return { body: result };
   });
 
@@ -463,11 +476,11 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
   });
 
   // ---------- 폴더 탐색 ----------
-  router.get('/api/v1/folders', (ctx) => ({ body: listFolder(db, ctx.query.get('path')) }));
+  router.get('/api/v1/folders', (ctx) => ({ body: listFolder(db, ctx.query.get('path'), parseLangParam(ctx.query)) }));
 
   // ---------- 번역 목록 내보내기 (앱 내 UI 용) ----------
   // 파일은 translationsDir 아래에서만 읽고 쓴다. 클라이언트는 경로를 보내지 않는다.
-  router.get('/api/v1/translations/stats', () => ({ body: getTranslationStats(db) }));
+  router.get('/api/v1/translations/stats', (ctx) => ({ body: getTranslationStats(db, parseLangParam(ctx.query)) }));
 
   router.get('/api/v1/translations/settings', () => ({ body: { token_required: isAdminTokenRequired(config) } }));
 
@@ -559,6 +572,7 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
     let overwrite = false;
     let batch = null;
     let ignored = [];
+    let lang = DEFAULT_LANG;
 
     if (boundary) {
       const raw = await readBodyBuffer(ctx.req, MAX_IMPORT_BODY_BYTES, '업로드 용량이 너무 큽니다. (최대 32MB)');
@@ -570,12 +584,15 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
         throw validationError('멀티파트 본문을 해석하지 못했습니다.');
       }
       for (const key of Object.keys(parsed.fields)) {
-        if (key !== 'overwrite') throw validationError(`허용되지 않은 필드입니다: ${key}`, { field: key, allowed: ['overwrite'] });
+        if (!['overwrite', 'lang'].includes(key)) {
+          throw validationError(`허용되지 않은 필드입니다: ${key}`, { field: key, allowed: ['overwrite', 'lang'] });
+        }
       }
       if (parsed.fields.overwrite !== undefined && !['true', 'false', '1', '0', ''].includes(parsed.fields.overwrite)) {
         throw validationError('overwrite 는 true 또는 false 여야 합니다.', { field: 'overwrite' });
       }
       overwrite = parsed.fields.overwrite === 'true' || parsed.fields.overwrite === '1';
+      lang = normalizeBodyLang(parsed.fields.lang);
       if (parsed.files.length === 0) throw validationError('업로드된 파일이 없습니다.');
       for (const f of parsed.files) {
         if (f.field !== 'files') throw validationError(`허용되지 않은 파일 필드입니다: ${f.field}`, { field: f.field });
@@ -596,6 +613,7 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
       const opts = validateImportPreviewJson(body);
       batch = opts.batch;
       overwrite = opts.overwrite;
+      lang = opts.lang;
       const collected = collectBatchImportFiles(translationsDir, batch);
       if (collected.error === 'invalid-batch') {
         throw validationError('배치 ID 형식이 올바르지 않습니다.', { field: 'batch' });
@@ -604,10 +622,10 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
       files = collected.files;
     }
 
-    const plan = planTranslationImport(db, files, { overwrite });
+    const plan = planTranslationImport(db, files, { overwrite, lang });
     const previewId = createImportSession({
       plan,
-      meta: { source: batch ? 'batch' : 'upload', batch, overwrite, files: files.length },
+      meta: { source: batch ? 'batch' : 'upload', batch, overwrite, lang, files: files.length },
     });
     return {
       body: {
@@ -616,6 +634,7 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
         source: batch ? 'batch' : 'upload',
         batch,
         overwrite,
+        lang,
         ignored: ignored.slice(0, 50),
         files_count: files.length,
         ...summarizeImportPlan(plan),
@@ -641,7 +660,7 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
         ftsRebuilt: res.ftsRebuilt,
         backup_file: rel(res.backupFile),
         db_backup_file: rel(res.dbBackupFile),
-        stats: getTranslationStats(db),
+        stats: getTranslationStats(db, session.plan.lang || DEFAULT_LANG),
       },
     };
   });
@@ -689,12 +708,12 @@ export function buildRouter({ db, config, openLocal, pickFolder } = {}) {
   });
 
   // ---------- 패싯 / 통계 / 이어보기 ----------
-  router.get('/api/v1/tags', (ctx) => ({ body: listTags(db, ctx.query) }));
+  router.get('/api/v1/tags', (ctx) => ({ body: listTags(db, ctx.query, parseLangParam(ctx.query)) }));
   router.get('/api/v1/circles', (ctx) => ({ body: listCircles(db, ctx.query) }));
   router.get('/api/v1/people', (ctx) => ({ body: listPeople(db, ctx.query) }));
-  router.get('/api/v1/series', (ctx) => ({ body: listSeries(db, ctx.query) }));
+  router.get('/api/v1/series', (ctx) => ({ body: listSeries(db, ctx.query, parseLangParam(ctx.query)) }));
   router.get('/api/v1/stats', () => ({ body: getStats(db) }));
-  router.get('/api/v1/continue', (ctx) => ({ body: listContinue(db, ctx.query) }));
+  router.get('/api/v1/continue', (ctx) => ({ body: listContinue(db, ctx.query, parseLangParam(ctx.query)) }));
 
   // ---------- 자산 서빙 ----------
   router.get('/api/v1/assets/:asset_id', (ctx) => {

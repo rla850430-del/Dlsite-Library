@@ -184,6 +184,51 @@ test("scan_jobs 마이그레이션: 구 CHECK(status) 테이블을 cancelled 허
   }
 });
 
+test('번역 테이블 lang 마이그레이션: 구버전(단일 PK) → (id, lang) 복합 PK, 기존 행 ko 보존', () => {
+  const { db, cleanup } = freshDb();
+  try {
+    applySchema(db);
+    db.prepare("INSERT INTO storage_roots (name, base_path) VALUES ('main', 'D:/x')").run();
+    db.prepare("INSERT INTO works (work_code, storage_root_id, rel_path, title) VALUES ('RJ90000001', 1, 'RJ90000001', '원제')").run();
+    // 구 스키마(work_title_translations: lang 없음, work_id 단일 PK)로 되돌린다
+    db.exec(`
+      DROP TABLE work_title_translations;
+      CREATE TABLE work_title_translations (
+        work_id      INTEGER PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
+        title_ko     TEXT NOT NULL,
+        source_title TEXT NOT NULL DEFAULT '',
+        updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+      );
+      INSERT INTO work_title_translations (work_id, title_ko, source_title) VALUES (1, '한국어 제목', '원제');
+    `);
+    applySchema(db);
+    applySchema(db); // 멱등
+    const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'work_title_translations'").get().sql;
+    assert.match(sql, /lang/);
+    assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+    assert.deepEqual(
+      db.prepare('SELECT work_id, lang, title_ko, source_title FROM work_title_translations').all().map((r) => ({ ...r })),
+      [{ work_id: 1, lang: 'ko', title_ko: '한국어 제목', source_title: '원제' }],
+    );
+    // 같은 작품에 다른 언어 행 추가 가능, 같은 언어 중복은 PK 오류
+    db.prepare("INSERT INTO work_title_translations (work_id, lang, title_ko, source_title) VALUES (1, 'zh', '中文标题', '原题')").run();
+    assert.throws(
+      () => db.prepare("INSERT INTO work_title_translations (work_id, lang, title_ko) VALUES (1, 'ko', '중복')").run(),
+      /UNIQUE/,
+    );
+    // 작품 삭제 시 언어별 번역 모두 CASCADE
+    db.prepare('DELETE FROM works WHERE id = 1').run();
+    assert.equal(db.prepare('SELECT COUNT(*) AS c FROM work_title_translations').get().c, 0);
+    // 새 스키마의 나머지 번역 테이블에도 lang 컬럼이 있다
+    for (const t of ['tag_translations', 'series_translations', 'media_file_translations']) {
+      const cols = db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+      assert.ok(cols.includes('lang'), `${t} lang`);
+    }
+  } finally {
+    cleanup();
+  }
+});
+
 test('schema.sql 파일이 존재하고 20개 테이블을 정의한다', () => {
   const schema = fs.readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8');
   assert.match(schema, /CREATE VIRTUAL TABLE IF NOT EXISTS works_fts USING fts5/);

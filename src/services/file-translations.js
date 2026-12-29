@@ -79,7 +79,10 @@ function normalizeKinds(kinds) {
 // 파일명 번역 후보(일본어 포함 + 지원 종류 + 작업/이어보기 등에서 쓰는 실제 파일).
 // scope: 'untranslated' → 번역 없는 파일만, 'changed' → 미번역 + 원본 파일명이 바뀐 기존 번역.
 // limit: 숫자 또는 null/undefined(제한 없음, SQLite LIMIT -1). workId 를 주면 그 작품의 파일만.
-export function selectFileTargets(db, { scope = 'untranslated', limit, kinds = DEFAULT_FILE_TRANSLATION_KINDS, workId = null } = {}) {
+export function selectFileTargets(
+  db,
+  { scope = 'untranslated', limit, kinds = DEFAULT_FILE_TRANSLATION_KINDS, workId = null, lang = 'ko' } = {},
+) {
   const lim = limit === null || limit === undefined ? -1 : limit;
   const ks = normalizeKinds(kinds);
   const placeholders = ks.map(() => '?').join(', ');
@@ -87,7 +90,7 @@ export function selectFileTargets(db, { scope = 'untranslated', limit, kinds = D
     scope === 'changed'
       ? "(ft.media_file_id IS NULL OR (ft.source_file_name <> '' AND ft.source_file_name <> mf.file_name))"
       : 'ft.media_file_id IS NULL';
-  const params = [...ks];
+  const params = [lang, ...ks];
   let workCond = '';
   if (workId !== null && workId !== undefined) {
     workCond = 'AND mf.work_id = ?';
@@ -98,7 +101,7 @@ export function selectFileTargets(db, { scope = 'untranslated', limit, kinds = D
       `SELECT mf.id AS id, mf.file_name AS text, mf.media_kind AS media_kind, mf.work_id AS work_id, w.work_code AS code
          FROM media_files mf
          JOIN works w ON w.id = mf.work_id
-         LEFT JOIN media_file_translations ft ON ft.media_file_id = mf.id
+         LEFT JOIN media_file_translations ft ON ft.media_file_id = mf.id AND ft.lang = ?
         WHERE mf.is_missing = 0 AND w.is_missing = 0
           AND mf.media_kind IN (${placeholders}) AND ${FILE_NAME_JP_COND}
           ${workCond} AND ${cond}
@@ -116,12 +119,15 @@ export function selectFileTargets(db, { scope = 'untranslated', limit, kinds = D
   }));
 }
 
-export function countFileTargets(db, { scope = 'untranslated', kinds = DEFAULT_FILE_TRANSLATION_KINDS, workId = null } = {}) {
-  return selectFileTargets(db, { scope, limit: null, kinds, workId }).length;
+export function countFileTargets(
+  db,
+  { scope = 'untranslated', kinds = DEFAULT_FILE_TRANSLATION_KINDS, workId = null, lang = 'ko' } = {},
+) {
+  return selectFileTargets(db, { scope, limit: null, kinds, workId, lang }).length;
 }
 
-// 유형(파일 종류)별 파일명 번역 현황. total/translated/untranslated/changed + by_kind.
-export function getFileTranslationStats(db, kinds = DEFAULT_FILE_TRANSLATION_KINDS) {
+// 유형(파일 종류)별 파일명 번역 현황. total/translated/untranslated/changed + by_kind. lang 별로 집계.
+export function getFileTranslationStats(db, kinds = DEFAULT_FILE_TRANSLATION_KINDS, lang = 'ko') {
   const ks = normalizeKinds(kinds);
   const rows = db
     .prepare(
@@ -131,12 +137,12 @@ export function getFileTranslationStats(db, kinds = DEFAULT_FILE_TRANSLATION_KIN
               SUM(CASE WHEN ft.media_file_id IS NOT NULL AND ft.source_file_name <> '' AND ft.source_file_name <> mf.file_name THEN 1 ELSE 0 END) AS changed
          FROM media_files mf
          JOIN works w ON w.id = mf.work_id
-         LEFT JOIN media_file_translations ft ON ft.media_file_id = mf.id
+         LEFT JOIN media_file_translations ft ON ft.media_file_id = mf.id AND ft.lang = ?
         WHERE mf.is_missing = 0 AND w.is_missing = 0
           AND mf.media_kind IN (${ks.map(() => '?').join(', ')}) AND ${FILE_NAME_JP_COND}
         GROUP BY mf.media_kind`,
     )
-    .all(...ks);
+    .all(lang, ...ks);
   const by_kind = {};
   for (const k of ks) by_kind[k] = { total: 0, translated: 0, untranslated: 0, changed: 0 };
   for (const r of rows) {
@@ -157,7 +163,7 @@ function isAppliedAction(a) {
 // 검증을 통과한 파일명 번역들을 백업 후 트랜잭션으로 적용한다.
 // accepted: [{ id: mediaFileId, text: 원본 파일명(AI 가 본 값), value: 한국어 파일명 }]
 // 반환: { applied, backupFile, actions:[{type:'files',id,key,value,source,previous,action,refreshSource}], skipped:[{id,key,reason,detail}] }
-export function applyFileTranslationBatch(db, accepted, { backupDir = null, now = new Date() } = {}) {
+export function applyFileTranslationBatch(db, accepted, { backupDir = null, now = new Date(), lang = 'ko' } = {}) {
   const actions = [];
   const skipped = [];
   const lookup = db.prepare(
@@ -166,7 +172,7 @@ export function applyFileTranslationBatch(db, accepted, { backupDir = null, now 
       WHERE mf.id = ?`,
   );
   const existingStmt = db.prepare(
-    'SELECT file_name_ko AS value, source_file_name AS source, updated_at FROM media_file_translations WHERE media_file_id = ?',
+    'SELECT file_name_ko AS value, source_file_name AS source, updated_at FROM media_file_translations WHERE media_file_id = ? AND lang = ?',
   );
   const seen = new Set();
   for (const a of accepted) {
@@ -185,11 +191,12 @@ export function applyFileTranslationBatch(db, accepted, { backupDir = null, now 
       skipped.push({ id, key: row.file_name, reason: 'source-changed', detail: `DB 파일명이 번역 시점과 다릅니다: ${row.file_name}` });
       continue;
     }
-    const existing = existingStmt.get(id);
+    const existing = existingStmt.get(id, lang);
     if (!existing) {
       actions.push({
         type: 'files',
         id,
+        lang,
         key: row.file_name,
         value: a.value,
         source: row.file_name,
@@ -201,6 +208,7 @@ export function applyFileTranslationBatch(db, accepted, { backupDir = null, now 
       actions.push({
         type: 'files',
         id,
+        lang,
         key: row.file_name,
         value: a.value,
         source: row.file_name,
@@ -212,6 +220,7 @@ export function applyFileTranslationBatch(db, accepted, { backupDir = null, now 
       actions.push({
         type: 'files',
         id,
+        lang,
         key: row.file_name,
         value: a.value,
         source: row.file_name,
@@ -230,10 +239,10 @@ export function applyFileTranslationBatch(db, accepted, { backupDir = null, now 
     backupFile = nextBackupFile(backupDir, now);
     const existing = { titles: [], tags: [], series: [], files: [] };
     const selectOld = db.prepare(
-      'SELECT media_file_id AS id, file_name_ko AS value, source_file_name AS source, updated_at FROM media_file_translations WHERE media_file_id = ?',
+      'SELECT media_file_id AS id, lang, file_name_ko AS value, source_file_name AS source, updated_at FROM media_file_translations WHERE media_file_id = ? AND lang = ?',
     );
     for (const a of toApply) {
-      const prev = selectOld.get(a.id);
+      const prev = selectOld.get(a.id, a.lang || lang);
       if (prev) existing.files.push(prev);
     }
     fs.writeFileSync(
@@ -254,14 +263,14 @@ export function applyFileTranslationBatch(db, accepted, { backupDir = null, now 
   const ts = nowIso();
   tx(db, () => {
     const upsert = db.prepare(
-      `INSERT INTO media_file_translations (media_file_id, file_name_ko, source_file_name, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(media_file_id) DO UPDATE SET
+      `INSERT INTO media_file_translations (media_file_id, lang, file_name_ko, source_file_name, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(media_file_id, lang) DO UPDATE SET
          file_name_ko = excluded.file_name_ko,
          source_file_name = excluded.source_file_name,
          updated_at = excluded.updated_at`,
     );
-    for (const a of toApply) upsert.run(a.id, a.value, a.source, ts);
+    for (const a of toApply) upsert.run(a.id, a.lang || lang, a.value, a.source, ts);
   });
 
   return { applied: toApply.length, backupFile, actions, skipped };

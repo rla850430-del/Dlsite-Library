@@ -64,16 +64,19 @@ function buildSearchClause(q, conditions, params) {
       OR w.rel_path LIKE ? ESCAPE '\\'
       OR w.work_code LIKE ? ESCAPE '\\'
       OR COALESCE(w.title_kana, '') LIKE ? ESCAPE '\\'
-      OR COALESCE((SELECT tt.title_ko FROM work_title_translations tt WHERE tt.work_id = w.id), '') LIKE ? ESCAPE '\\'
+      OR COALESCE((SELECT GROUP_CONCAT(tt.title_ko, ' ') FROM work_title_translations tt WHERE tt.work_id = w.id), '') LIKE ? ESCAPE '\\'
       OR EXISTS (SELECT 1 FROM circles c WHERE c.id = w.circle_id AND c.name LIKE ? ESCAPE '\\')
       OR EXISTS (
-        SELECT 1 FROM series s LEFT JOIN series_translations st ON st.series_id = s.id
-         WHERE s.id = w.series_id AND (s.name LIKE ? ESCAPE '\\' OR COALESCE(st.name_ko, '') LIKE ? ESCAPE '\\')
+        SELECT 1 FROM series s
+         WHERE s.id = w.series_id AND (s.name LIKE ? ESCAPE '\\' OR EXISTS (
+           SELECT 1 FROM series_translations st WHERE st.series_id = s.id AND st.name_ko LIKE ? ESCAPE '\\'
+         ))
       )
       OR EXISTS (
         SELECT 1 FROM work_tags wt JOIN tags t ON t.id = wt.tag_id
-        LEFT JOIN tag_translations tg ON tg.tag_id = t.id
-         WHERE wt.work_id = w.id AND (t.name LIKE ? ESCAPE '\\' OR COALESCE(tg.name_ko, '') LIKE ? ESCAPE '\\')
+         WHERE wt.work_id = w.id AND (t.name LIKE ? ESCAPE '\\' OR EXISTS (
+           SELECT 1 FROM tag_translations tg WHERE tg.tag_id = t.id AND tg.name_ko LIKE ? ESCAPE '\\'
+         ))
       )
       OR EXISTS (SELECT 1 FROM work_people wp JOIN people p ON p.id = wp.person_id WHERE wp.work_id = w.id AND p.name LIKE ? ESCAPE '\\')
       OR EXISTS (SELECT 1 FROM work_user_state us2 WHERE us2.work_id = w.id AND us2.memo LIKE ? ESCAPE '\\')
@@ -136,7 +139,7 @@ export function parseListQuery(query) {
   };
 }
 
-export function listWorks(db, rawQuery) {
+export function listWorks(db, rawQuery, lang = 'ko') {
   const f = parseListQuery(rawQuery);
   const conditions = ['w.is_missing = 0'];
   const params = [];
@@ -222,15 +225,15 @@ export function listWorks(db, rawQuery) {
          LEFT JOIN work_user_state us ON us.work_id = w.id
          LEFT JOIN circles c ON c.id = w.circle_id
          LEFT JOIN series s ON s.id = w.series_id
-         LEFT JOIN series_translations st ON st.series_id = s.id
-         LEFT JOIN work_title_translations tt ON tt.work_id = w.id
+         LEFT JOIN series_translations st ON st.series_id = s.id AND st.lang = ?
+         LEFT JOIN work_title_translations tt ON tt.work_id = w.id AND tt.lang = ?
          ${whereSql}
         ORDER BY ${SORT_SQL[f.sort]}
         LIMIT ? OFFSET ?`,
     )
-    .all(...params, f.limit, offset);
+    .all(lang, lang, ...params, f.limit, offset);
 
-  const items = hydrateWorkItems(db, rows);
+  const items = hydrateWorkItems(db, rows, lang);
   return { items, page: f.page, limit: f.limit, total };
 }
 
@@ -254,7 +257,7 @@ function parseFolderPath(raw) {
   return { path: pathStr, segments, prefix: `${pathStr}/` };
 }
 
-export function listFolder(db, rawPath) {
+export function listFolder(db, rawPath, lang = 'ko') {
   const { path: pathStr, segments, prefix } = parseFolderPath(rawPath);
   const prefixLike = `${escapeLike(prefix)}%`;
 
@@ -301,12 +304,12 @@ export function listFolder(db, rawPath) {
          LEFT JOIN work_user_state us ON us.work_id = w.id
          LEFT JOIN circles c ON c.id = w.circle_id
          LEFT JOIN series s ON s.id = w.series_id
-         LEFT JOIN series_translations st ON st.series_id = s.id
-         LEFT JOIN work_title_translations tt ON tt.work_id = w.id
+         LEFT JOIN series_translations st ON st.series_id = s.id AND st.lang = ?
+         LEFT JOIN work_title_translations tt ON tt.work_id = w.id AND tt.lang = ?
         WHERE ${directWhere}`,
     )
-    .all(...directParams);
-  const works = hydrateWorkItems(db, workRows).sort((a, b) =>
+    .all(lang, lang, ...directParams);
+  const works = hydrateWorkItems(db, workRows, lang).sort((a, b) =>
     naturalCompare(a.folder_name || a.title, b.folder_name || b.title),
   );
 
@@ -328,7 +331,7 @@ export function listFolder(db, rawPath) {
   };
 }
 
-function hydrateWorkItems(db, rows) {
+function hydrateWorkItems(db, rows, lang = 'ko') {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
 
@@ -342,11 +345,11 @@ function hydrateWorkItems(db, rows) {
       .prepare(
         `SELECT wt.work_id, t.id, t.name, t.source, tg.name_ko AS name_ko
            FROM work_tags wt JOIN tags t ON t.id = wt.tag_id
-           LEFT JOIN tag_translations tg ON tg.tag_id = t.id
+           LEFT JOIN tag_translations tg ON tg.tag_id = t.id AND tg.lang = ?
           WHERE wt.work_id IN (${ph})
           ORDER BY t.source, t.name`,
       )
-      .all(...part)) {
+      .all(lang, ...part)) {
       if (!tagsByWork.has(r.work_id)) tagsByWork.set(r.work_id, []);
       tagsByWork.get(r.work_id).push({ id: r.id, name: r.name, name_ko: r.name_ko ?? null, source: r.source });
     }
@@ -439,7 +442,7 @@ export function getWorkRow(db, workId) {
   return db.prepare('SELECT * FROM works WHERE id = ?').get(workId);
 }
 
-export function workDetail(db, workRow) {
+export function workDetail(db, workRow, lang = 'ko') {
   const w = workRow;
   const circle = w.circle_id
     ? db.prepare('SELECT id, name, source, external_id FROM circles WHERE id = ?').get(w.circle_id)
@@ -448,23 +451,23 @@ export function workDetail(db, workRow) {
     ? db
         .prepare(
           `SELECT s.id, s.name, s.source, s.external_id, st.name_ko AS name_ko
-             FROM series s LEFT JOIN series_translations st ON st.series_id = s.id
+             FROM series s LEFT JOIN series_translations st ON st.series_id = s.id AND st.lang = ?
             WHERE s.id = ?`,
         )
-        .get(w.series_id)
+        .get(lang, w.series_id)
     : null;
   const titleTranslation = db
-    .prepare('SELECT title_ko FROM work_title_translations WHERE work_id = ?')
-    .get(w.id);
+    .prepare('SELECT title_ko FROM work_title_translations WHERE work_id = ? AND lang = ?')
+    .get(w.id, lang);
 
   const tags = db
     .prepare(
       `SELECT t.id, t.name, t.source, t.category, tg.name_ko AS name_ko
          FROM work_tags wt JOIN tags t ON t.id = wt.tag_id
-         LEFT JOIN tag_translations tg ON tg.tag_id = t.id
+         LEFT JOIN tag_translations tg ON tg.tag_id = t.id AND tg.lang = ?
         WHERE wt.work_id = ? ORDER BY t.source, t.name`,
     )
-    .all(w.id);
+    .all(lang, w.id);
 
   const people = db
     .prepare(
@@ -490,11 +493,11 @@ export function workDetail(db, workRow) {
               ft.file_name_ko
          FROM media_files mf
          LEFT JOIN media_progress mp ON mp.media_file_id = mf.id
-         LEFT JOIN media_file_translations ft ON ft.media_file_id = mf.id
+         LEFT JOIN media_file_translations ft ON ft.media_file_id = mf.id AND ft.lang = ?
         WHERE mf.work_id = ?
         ORDER BY mf.media_kind, mf.disc_no, mf.sort_order, mf.file_name`,
     )
-    .all(w.id);
+    .all(lang, w.id);
 
   const subtitleParents = new Map();
   for (const f of fileRows) {
@@ -580,21 +583,21 @@ export function workDetail(db, workRow) {
   };
 }
 
-export function getWorkDetailById(db, id) {
+export function getWorkDetailById(db, id, lang = 'ko') {
   const row = getWorkRow(db, id);
   if (!row) throw notFound('작품을 찾을 수 없습니다.');
-  return workDetail(db, row);
+  return workDetail(db, row, lang);
 }
 
-export function getWorkDetailByCode(db, code) {
+export function getWorkDetailByCode(db, code, lang = 'ko') {
   const normalized = String(code || '').trim().toUpperCase();
   let row = db.prepare('SELECT * FROM works WHERE work_code = ?').get(normalized);
   if (!row) row = db.prepare('SELECT * FROM works WHERE UPPER(work_code) = ?').get(normalized);
   if (!row) throw notFound('작품을 찾을 수 없습니다.');
-  return workDetail(db, row);
+  return workDetail(db, row, lang);
 }
 
-export function updateWorkState(db, workId, body) {
+export function updateWorkState(db, workId, body, lang = 'ko') {
   const work = getWorkRow(db, workId);
   if (!work) throw notFound('작품을 찾을 수 없습니다.');
 
@@ -669,7 +672,7 @@ export function updateWorkState(db, workId, body) {
       db.prepare('UPDATE works SET updated_at = ? WHERE id = ?').run(now, workId);
     }
     rebuildFtsForWork(db, workId);
-    return getWorkDetailById(db, workId);
+    return getWorkDetailById(db, workId, lang);
   });
 }
 

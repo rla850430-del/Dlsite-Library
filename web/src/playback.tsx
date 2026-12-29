@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 import { formatTime, saveProgress, type MediaFile } from './api';
+import { useT } from './i18n';
 import { displayFileName } from './settings';
 
 export type PlaybackKind = 'audio' | 'video';
@@ -488,6 +489,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
 // ---------- 전역 미니 플레이어 / 영상 도크 ----------
 
 function VideoDock({ file }: { file: MediaFile | null }) {
+  const t = useT();
   const pb = usePlayback();
   const [rect, setRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const slot = pb.videoSlot;
@@ -534,13 +536,13 @@ function VideoDock({ file }: { file: MediaFile | null }) {
       className={inline ? 'video-dock is-inline' : 'video-dock is-mini'}
       style={style}
       role="region"
-      aria-label="영상 플레이어"
+      aria-label={t('영상 플레이어')}
     >
       {!inline && (
         <div className="video-dock-head">
           <div className="video-dock-title">
-            <Link to={pb.workId ? `/works/${pb.workId}` : '/'} title="작품 상세로 이동">
-              {pb.workTitle || '작품'}
+            <Link to={pb.workId ? `/works/${pb.workId}` : '/'} title={t('작품 상세로 이동')}>
+              {pb.workTitle || t('작품')}
             </Link>
             <span className="muted video-dock-file" title={file.file_name}>
               {label}
@@ -551,8 +553,8 @@ function VideoDock({ file }: { file: MediaFile | null }) {
               type="button"
               className="btn btn-ghost video-dock-btn"
               onClick={pb.close}
-              title="재생을 중지하고 닫습니다"
-              aria-label="미니 플레이어 닫기"
+              title={t('재생을 중지하고 닫습니다')}
+              aria-label={t('미니 플레이어 닫기')}
             >
               ✕
             </button>
@@ -561,9 +563,9 @@ function VideoDock({ file }: { file: MediaFile | null }) {
       )}
       {pb.videoFailed ? (
         <div className="video-fallback" role="alert">
-          <p>이 브라우저에서 이 영상 형식({file.ext || '알 수 없음'})을 재생할 수 없습니다.</p>
+          <p>{t('이 브라우저에서 이 영상 형식({ext})을 재생할 수 없습니다.', { ext: file.ext || t('알 수 없음') })}</p>
           <a className="btn btn-primary" href={file.download_url} download>
-            원본 다운로드 ({file.file_name})
+            {t('원본 다운로드')} ({displayFileName(file)})
           </a>
         </div>
       ) : (
@@ -594,23 +596,24 @@ function VideoDock({ file }: { file: MediaFile | null }) {
 
 // 오디오 미니 바: 오디오가 재생 중인데 전체 오디오 플레이어가 화면에 없을 때(다른 페이지·다른 탭) 오른쪽 아래에 표시
 export function MiniAudioBar() {
+  const t = useT();
   const pb = usePlayback();
   const file = pb.kind === 'audio' ? (pb.files[pb.idx] ?? null) : null;
   if (!file || pb.audioFullVisible) return null;
   const cur = pb.currentTime;
   const dur = pb.duration > 0 ? pb.duration : (file.duration_sec ?? 0);
   return (
-    <div className="mini-audio" role="region" aria-label="미니 오디오 플레이어">
+    <div className="mini-audio" role="region" aria-label={t('미니 오디오 플레이어')}>
       <div className="mini-audio-head">
-        <Link to={pb.workId ? `/works/${pb.workId}` : '/'} className="mini-audio-title" title="작품 상세로 이동">
-          {pb.workTitle || '재생 중'}
+        <Link to={pb.workId ? `/works/${pb.workId}` : '/'} className="mini-audio-title" title={t('작품 상세로 이동')}>
+          {pb.workTitle || t('재생 중')}
         </Link>
         <button
           type="button"
           className="btn btn-ghost mini-audio-btn"
           onClick={pb.close}
-          title="재생을 중지하고 닫습니다"
-          aria-label="미니 플레이어 닫기"
+          title={t('재생을 중지하고 닫습니다')}
+          aria-label={t('미니 플레이어 닫기')}
         >
           ✕
         </button>
@@ -627,7 +630,7 @@ export function MiniAudioBar() {
           className="btn mini-audio-btn"
           onClick={() => pb.selectTrack(pb.idx - 1, pb.playing)}
           disabled={pb.idx <= 0}
-          aria-label="이전 트랙"
+          aria-label={t('이전 트랙')}
         >
           ⏮
         </button>
@@ -635,7 +638,7 @@ export function MiniAudioBar() {
           type="button"
           className="btn btn-primary mini-audio-btn"
           onClick={pb.togglePlay}
-          aria-label={pb.playing ? '일시정지' : '재생'}
+          aria-label={pb.playing ? t('일시정지') : t('재생')}
         >
           {pb.playing ? '⏸' : '▶'}
         </button>
@@ -644,7 +647,7 @@ export function MiniAudioBar() {
           className="btn mini-audio-btn"
           onClick={() => pb.selectTrack(pb.idx + 1, pb.playing)}
           disabled={pb.idx >= pb.files.length - 1}
-          aria-label="다음 트랙"
+          aria-label={t('다음 트랙')}
         >
           ⏭
         </button>
@@ -658,7 +661,7 @@ export function MiniAudioBar() {
         step={0.1}
         value={Math.min(cur, dur || 0)}
         disabled={dur <= 0}
-        aria-label="재생 위치"
+        aria-label={t('재생 위치')}
         onChange={(e) => pb.seek(Number(e.target.value))}
       />
     </div>

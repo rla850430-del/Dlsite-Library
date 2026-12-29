@@ -133,29 +133,37 @@ export function renderTranslationMarkdown(type, entries, meta) {
 
 // ---------- 현황 ----------
 
-export function getTranslationStats(db) {
+export function getTranslationStats(db, lang = 'ko') {
   const n = (sql, ...params) => db.prepare(sql).get(...params).c;
   const worksTotal = n('SELECT COUNT(*) AS c FROM works WHERE is_missing = 0');
   const titlesTranslated = n(
-    'SELECT COUNT(*) AS c FROM work_title_translations tt JOIN works w ON w.id = tt.work_id WHERE w.is_missing = 0',
+    'SELECT COUNT(*) AS c FROM work_title_translations tt JOIN works w ON w.id = tt.work_id WHERE w.is_missing = 0 AND tt.lang = ?',
+    lang,
   );
   const titlesChanged = n(
     `SELECT COUNT(*) AS c FROM work_title_translations tt JOIN works w ON w.id = tt.work_id
-      WHERE w.is_missing = 0 AND tt.source_title <> '' AND tt.source_title <> w.title`,
+      WHERE w.is_missing = 0 AND tt.lang = ? AND tt.source_title <> '' AND tt.source_title <> w.title`,
+    lang,
   );
   const tagsTotal = n('SELECT COUNT(*) AS c FROM tags');
-  const tagsTranslated = n('SELECT COUNT(*) AS c FROM tag_translations tg JOIN tags t ON t.id = tg.tag_id');
+  const tagsTranslated = n(
+    'SELECT COUNT(*) AS c FROM tag_translations tg JOIN tags t ON t.id = tg.tag_id WHERE tg.lang = ?',
+    lang,
+  );
   const tagsChanged = n(
     `SELECT COUNT(*) AS c FROM tag_translations tg JOIN tags t ON t.id = tg.tag_id
-      WHERE tg.source_name <> '' AND tg.source_name <> t.name`,
+      WHERE tg.lang = ? AND tg.source_name <> '' AND tg.source_name <> t.name`,
+    lang,
   );
   const seriesTotal = n('SELECT COUNT(*) AS c FROM series');
   const seriesTranslated = n(
-    'SELECT COUNT(*) AS c FROM series_translations st JOIN series s ON s.id = st.series_id',
+    'SELECT COUNT(*) AS c FROM series_translations st JOIN series s ON s.id = st.series_id WHERE st.lang = ?',
+    lang,
   );
   const seriesChanged = n(
     `SELECT COUNT(*) AS c FROM series_translations st JOIN series s ON s.id = st.series_id
-      WHERE st.source_name <> '' AND st.source_name <> s.name`,
+      WHERE st.lang = ? AND st.source_name <> '' AND st.source_name <> s.name`,
+    lang,
   );
   const build = (total, translated, changed) => ({
     total,
@@ -164,23 +172,26 @@ export function getTranslationStats(db) {
     changed,
   });
   return {
+    lang,
     titles: build(worksTotal, titlesTranslated, titlesChanged),
     tags: build(tagsTotal, tagsTranslated, tagsChanged),
     series: build(seriesTotal, seriesTranslated, seriesChanged),
     // 파일명 번역(내보내기/가져오기 대상 아님, AI 번역 전용) — 지원 5종 중 일본어 파일명만 집계
-    files: getFileTranslationStats(db),
+    files: getFileTranslationStats(db, undefined, lang),
   };
 }
 
 // ---------- 내보내기 ----------
 
-export function collectExportedIds(historyDir) {
+export function collectExportedIds(historyDir, lang = 'ko') {
   const out = { titles: new Set(), tags: new Set(), series: new Set() };
   if (!historyDir || !fs.existsSync(historyDir)) return out;
   for (const name of fs.readdirSync(historyDir)) {
     if (!name.endsWith('.json')) continue;
     try {
       const j = JSON.parse(fs.readFileSync(path.join(historyDir, name), 'utf8'));
+      // 언어별로 내보내기 이력을 분리한다(구 이력은 lang 없음 = ko).
+      if ((j.lang || 'ko') !== lang) continue;
       for (const type of TRANSLATION_TYPES) {
         for (const id of j.types?.[type] || []) out[type].add(Number(id));
       }
@@ -192,7 +203,7 @@ export function collectExportedIds(historyDir) {
 }
 
 export function selectExportTargets(db, opts = {}) {
-  const { all = false, changed = false, exclude = null, types = TRANSLATION_TYPES } = opts;
+  const { all = false, changed = false, exclude = null, types = TRANSLATION_TYPES, lang = 'ko' } = opts;
   const result = { titles: [], tags: [], series: [] };
 
   if (types.includes('titles')) {
@@ -205,11 +216,11 @@ export function selectExportTargets(db, opts = {}) {
       .prepare(
         `SELECT w.id, w.work_code, w.title, w.rel_path
            FROM works w
-           LEFT JOIN work_title_translations tt ON tt.work_id = w.id
+           LEFT JOIN work_title_translations tt ON tt.work_id = w.id AND tt.lang = ?
           WHERE w.is_missing = 0 AND ${cond}
           ORDER BY w.id`,
       )
-      .all();
+      .all(lang);
     result.titles = rows
       .filter((r) => !exclude?.titles?.has(r.id))
       .map((r) => ({
@@ -230,11 +241,11 @@ export function selectExportTargets(db, opts = {}) {
       .prepare(
         `SELECT t.id, t.name
            FROM tags t
-           LEFT JOIN tag_translations tg ON tg.tag_id = t.id
+           LEFT JOIN tag_translations tg ON tg.tag_id = t.id AND tg.lang = ?
           WHERE ${cond}
           ORDER BY t.id`,
       )
-      .all();
+      .all(lang);
     result.tags = rows
       .filter((r) => !exclude?.tags?.has(r.id))
       .map((r) => ({ id: r.id, name: r.name }));
@@ -250,11 +261,11 @@ export function selectExportTargets(db, opts = {}) {
       .prepare(
         `SELECT s.id, s.name
            FROM series s
-           LEFT JOIN series_translations st ON st.series_id = s.id
+           LEFT JOIN series_translations st ON st.series_id = s.id AND st.lang = ?
           WHERE ${cond}
           ORDER BY s.id`,
       )
-      .all();
+      .all(lang);
     result.series = rows
       .filter((r) => !exclude?.series?.has(r.id))
       .map((r) => ({ id: r.id, name: r.name }));
@@ -282,6 +293,7 @@ export function exportTranslations(db, opts = {}) {
     sinceLastExport = false,
     chunkSize = DEFAULT_CHUNK_SIZE,
     batch = null,
+    lang = 'ko',
     now = new Date(),
   } = opts;
   if (!outDir) throw new Error('outDir 가 필요합니다.');
@@ -289,8 +301,8 @@ export function exportTranslations(db, opts = {}) {
   if (validTypes.length === 0) throw new Error(`내보낼 유형이 없습니다: ${types.join(', ')}`);
   if (!Number.isInteger(chunkSize) || chunkSize < 1) throw new Error('chunkSize 는 1 이상의 정수여야 합니다.');
 
-  const exclude = sinceLastExport ? collectExportedIds(historyDir) : null;
-  const targets = selectExportTargets(db, { types: validTypes, all, changed: includeChanged, exclude });
+  const exclude = sinceLastExport ? collectExportedIds(historyDir, lang) : null;
+  const targets = selectExportTargets(db, { types: validTypes, all, changed: includeChanged, exclude, lang });
   const counts = Object.fromEntries(validTypes.map((t) => [t, targets[t].length]));
   if (validTypes.every((t) => targets[t].length === 0)) {
     return { batch: null, outDir: null, manifest: null, targets, counts };
@@ -312,9 +324,11 @@ export function exportTranslations(db, opts = {}) {
     format: 'dlib-translation-export',
     version: 1,
     batch: batchId,
+    lang,
     created_at: nowIso(),
     options: {
       types: validTypes,
+      lang,
       all,
       include_changed: includeChanged,
       since_last_export: sinceLastExport,
@@ -350,6 +364,7 @@ export function exportTranslations(db, opts = {}) {
     fs.mkdirSync(historyDir, { recursive: true });
     const history = {
       batch: batchId,
+      lang,
       created_at: manifest.created_at,
       types: Object.fromEntries(validTypes.map((t) => [t, targets[t].map((e) => e.id)])),
     };
@@ -380,7 +395,7 @@ function emptyCounters() {
   return { entries: 0, new: 0, update: 0, unchanged: 0, skipped: 0 };
 }
 
-export function planTranslationImport(db, files, { overwrite = false } = {}) {
+export function planTranslationImport(db, files, { overwrite = false, lang = 'ko' } = {}) {
   const byType = {
     titles: emptyCounters(),
     tags: emptyCounters(),
@@ -405,11 +420,15 @@ export function planTranslationImport(db, files, { overwrite = false } = {}) {
   };
   const existingRow = {
     titles: (id) =>
-      db.prepare('SELECT title_ko AS value, source_title AS source FROM work_title_translations WHERE work_id = ?').get(id),
+      db
+        .prepare('SELECT title_ko AS value, source_title AS source FROM work_title_translations WHERE work_id = ? AND lang = ?')
+        .get(id, lang),
     tags: (id) =>
-      db.prepare('SELECT name_ko AS value, source_name AS source FROM tag_translations WHERE tag_id = ?').get(id),
+      db.prepare('SELECT name_ko AS value, source_name AS source FROM tag_translations WHERE tag_id = ? AND lang = ?').get(id, lang),
     series: (id) =>
-      db.prepare('SELECT name_ko AS value, source_name AS source FROM series_translations WHERE series_id = ?').get(id),
+      db
+        .prepare('SELECT name_ko AS value, source_name AS source FROM series_translations WHERE series_id = ? AND lang = ?')
+        .get(id, lang),
   };
 
   for (const file of files) {
@@ -489,6 +508,7 @@ export function planTranslationImport(db, files, { overwrite = false } = {}) {
         actions.push({
           type: entry.type,
           id: row.id,
+          lang,
           key,
           value: entry.value,
           source,
@@ -502,6 +522,7 @@ export function planTranslationImport(db, files, { overwrite = false } = {}) {
         actions.push({
           type: entry.type,
           id: row.id,
+          lang,
           key,
           value: entry.value,
           source,
@@ -515,6 +536,7 @@ export function planTranslationImport(db, files, { overwrite = false } = {}) {
         actions.push({
           type: entry.type,
           id: row.id,
+          lang,
           key,
           value: entry.value,
           source,
@@ -530,7 +552,7 @@ export function planTranslationImport(db, files, { overwrite = false } = {}) {
     }
   }
 
-  return { files: fileReports, totals, byType, actions, skipped };
+  return { lang, files: fileReports, totals, byType, actions, skipped };
 }
 
 function nextBackupFile(dir, now) {
@@ -542,6 +564,7 @@ function nextBackupFile(dir, now) {
 }
 
 export function applyTranslationImport(db, plan, { backupDir = null, backupDbPath = null, now = new Date() } = {}) {
+  const planLang = plan.lang || 'ko';
   const toApply = plan.actions.filter(
     (a) => a.action === 'new' || a.action === 'update' || (a.action === 'unchanged' && a.refreshSource),
   );
@@ -565,14 +588,20 @@ export function applyTranslationImport(db, plan, { backupDir = null, backupDbPat
     const existing = { titles: [], tags: [], series: [] };
     const selectOld = {
       titles: () =>
-        db.prepare('SELECT work_id AS id, title_ko AS value, source_title AS source, updated_at FROM work_title_translations WHERE work_id = ?'),
+        db.prepare(
+          'SELECT work_id AS id, lang, title_ko AS value, source_title AS source, updated_at FROM work_title_translations WHERE work_id = ? AND lang = ?',
+        ),
       tags: () =>
-        db.prepare('SELECT tag_id AS id, name_ko AS value, source_name AS source, updated_at FROM tag_translations WHERE tag_id = ?'),
+        db.prepare(
+          'SELECT tag_id AS id, lang, name_ko AS value, source_name AS source, updated_at FROM tag_translations WHERE tag_id = ? AND lang = ?',
+        ),
       series: () =>
-        db.prepare('SELECT series_id AS id, name_ko AS value, source_name AS source, updated_at FROM series_translations WHERE series_id = ?'),
+        db.prepare(
+          'SELECT series_id AS id, lang, name_ko AS value, source_name AS source, updated_at FROM series_translations WHERE series_id = ? AND lang = ?',
+        ),
     };
     for (const a of toApply) {
-      const prev = selectOld[a.type]().get(a.id);
+      const prev = selectOld[a.type]().get(a.id, a.lang || planLang);
       if (prev) existing[a.type].push(prev);
     }
     fs.writeFileSync(
@@ -596,35 +625,36 @@ export function applyTranslationImport(db, plan, { backupDir = null, backupDbPat
 
   tx(db, () => {
     const upsertTitle = db.prepare(
-      `INSERT INTO work_title_translations (work_id, title_ko, source_title, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(work_id) DO UPDATE SET
+      `INSERT INTO work_title_translations (work_id, lang, title_ko, source_title, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(work_id, lang) DO UPDATE SET
          title_ko = excluded.title_ko, source_title = excluded.source_title, updated_at = excluded.updated_at`,
     );
     const upsertTag = db.prepare(
-      `INSERT INTO tag_translations (tag_id, name_ko, source_name, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(tag_id) DO UPDATE SET
+      `INSERT INTO tag_translations (tag_id, lang, name_ko, source_name, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(tag_id, lang) DO UPDATE SET
          name_ko = excluded.name_ko, source_name = excluded.source_name, updated_at = excluded.updated_at`,
     );
     const upsertSeries = db.prepare(
-      `INSERT INTO series_translations (series_id, name_ko, source_name, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(series_id) DO UPDATE SET
+      `INSERT INTO series_translations (series_id, lang, name_ko, source_name, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(series_id, lang) DO UPDATE SET
          name_ko = excluded.name_ko, source_name = excluded.source_name, updated_at = excluded.updated_at`,
     );
     const tagWorks = db.prepare('SELECT work_id FROM work_tags WHERE tag_id = ?');
     const seriesWorks = db.prepare('SELECT id AS work_id FROM works WHERE series_id = ?');
 
     for (const a of toApply) {
+      const aLang = a.lang || planLang;
       if (a.type === 'titles') {
-        upsertTitle.run(a.id, a.value, a.source, ts);
+        upsertTitle.run(a.id, aLang, a.value, a.source, ts);
         ftsWorks.add(a.id);
       } else if (a.type === 'tags') {
-        upsertTag.run(a.id, a.value, a.source, ts);
+        upsertTag.run(a.id, aLang, a.value, a.source, ts);
         for (const r of tagWorks.all(a.id)) ftsWorks.add(r.work_id);
       } else {
-        upsertSeries.run(a.id, a.value, a.source, ts);
+        upsertSeries.run(a.id, aLang, a.value, a.source, ts);
         for (const r of seriesWorks.all(a.id)) ftsWorks.add(r.work_id);
       }
       applied += 1;
@@ -722,6 +752,7 @@ export function listExportBatches(translationsRoot) {
     out.push({
       batch: manifest.batch,
       dir_name: dirName,
+      lang: manifest.lang || manifest.options?.lang || 'ko',
       created_at: manifest.created_at || null,
       options: manifest.options || {},
       counts: manifest.counts || {},
@@ -831,6 +862,7 @@ export function createExport(db, opts = {}) {
     includeChanged = false,
     sinceLastExport = false,
     chunkSize = DEFAULT_CHUNK_SIZE,
+    lang = 'ko',
     now = new Date(),
   } = opts;
   if (!translationsRoot) throw new Error('translationsRoot 가 필요합니다.');
@@ -851,6 +883,7 @@ export function createExport(db, opts = {}) {
     sinceLastExport,
     chunkSize,
     batch,
+    lang,
     now,
   });
   if (!res.batch) {
@@ -965,6 +998,7 @@ export function summarizeImportPlan(plan) {
     (a) => a.action === 'new' || a.action === 'update' || (a.action === 'unchanged' && a.refreshSource),
   ).length;
   return {
+    lang: plan.lang || 'ko',
     files: plan.files,
     totals: plan.totals,
     byType: plan.byType,

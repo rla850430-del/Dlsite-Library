@@ -31,7 +31,7 @@ function parseIds(query) {
   return ids;
 }
 
-export function listTags(db, query) {
+export function listTags(db, query, lang = 'ko') {
   const q = parseQ(query);
   const source = query.get('source') || null;
   if (source !== null && !['dlsite', 'user'].includes(source)) {
@@ -47,7 +47,9 @@ export function listTags(db, query) {
   const conditions = [];
   const params = [];
   if (q) {
-    conditions.push("(t.name LIKE ? ESCAPE '\\' OR COALESCE(tg.name_ko, '') LIKE ? ESCAPE '\\')");
+    conditions.push(
+      "(t.name LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM tag_translations tgx WHERE tgx.tag_id = t.id AND tgx.name_ko LIKE ? ESCAPE '\\'))",
+    );
     params.push(`%${escapeLike(q)}%`, `%${escapeLike(q)}%`);
   }
   if (source) {
@@ -68,16 +70,14 @@ export function listTags(db, query) {
               (SELECT COUNT(*) FROM work_tags wt JOIN works w ON w.id = wt.work_id
                 WHERE wt.tag_id = t.id AND w.is_missing = 0) AS work_count
          FROM tags t
-         LEFT JOIN tag_translations tg ON tg.tag_id = t.id
+         LEFT JOIN tag_translations tg ON tg.tag_id = t.id AND tg.lang = ?
          ${where}
         ORDER BY ${order}
         LIMIT ?`,
     )
-    .all(...params, limit);
+    .all(lang, ...params, limit);
 
-  const total = db
-    .prepare(`SELECT COUNT(*) AS c FROM tags t LEFT JOIN tag_translations tg ON tg.tag_id = t.id ${where}`)
-    .get(...params).c;
+  const total = db.prepare(`SELECT COUNT(*) AS c FROM tags t ${where}`).get(...params).c;
   return { items, total };
 }
 
@@ -110,13 +110,15 @@ export function listCircles(db, query) {
   return { items, total };
 }
 
-export function listSeries(db, query) {
+export function listSeries(db, query, lang = 'ko') {
   const q = parseQ(query);
   const limit = parseOptionalInt(query, 'limit', { min: 1, max: 200 }) ?? 50;
   const conditions = [];
   const params = [];
   if (q) {
-    conditions.push("(s.name LIKE ? ESCAPE '\\' OR COALESCE(st.name_ko, '') LIKE ? ESCAPE '\\')");
+    conditions.push(
+      "(s.name LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM series_translations stx WHERE stx.series_id = s.id AND stx.name_ko LIKE ? ESCAPE '\\'))",
+    );
     params.push(`%${escapeLike(q)}%`, `%${escapeLike(q)}%`);
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -125,15 +127,13 @@ export function listSeries(db, query) {
       `SELECT s.id, s.name, s.source, s.external_id, st.name_ko AS name_ko,
               (SELECT COUNT(*) FROM works w WHERE w.series_id = s.id AND w.is_missing = 0) AS work_count
          FROM series s
-         LEFT JOIN series_translations st ON st.series_id = s.id
+         LEFT JOIN series_translations st ON st.series_id = s.id AND st.lang = ?
          ${where}
         ORDER BY work_count DESC, COALESCE(st.name_ko, s.name) ASC, s.name ASC
         LIMIT ?`,
     )
-    .all(...params, limit);
-  const total = db
-    .prepare(`SELECT COUNT(*) AS c FROM series s LEFT JOIN series_translations st ON st.series_id = s.id ${where}`)
-    .get(...params).c;
+    .all(lang, ...params, limit);
+  const total = db.prepare(`SELECT COUNT(*) AS c FROM series s ${where}`).get(...params).c;
   return { items, total };
 }
 
@@ -236,7 +236,7 @@ export function getStats(db) {
   };
 }
 
-export function listContinue(db, query) {
+export function listContinue(db, query, lang = 'ko') {
   const limit = parseOptionalInt(query, 'limit', { min: 1, max: 100 }) ?? 20;
   const rows = db
     .prepare(
@@ -256,13 +256,13 @@ export function listContinue(db, query) {
          JOIN media_files mf ON mf.id = mp.media_file_id
          JOIN works w ON w.id = mf.work_id
          LEFT JOIN circles c ON c.id = w.circle_id
-         LEFT JOIN work_title_translations tt ON tt.work_id = w.id
-         LEFT JOIN media_file_translations ft ON ft.media_file_id = mf.id
+         LEFT JOIN work_title_translations tt ON tt.work_id = w.id AND tt.lang = ?
+         LEFT JOIN media_file_translations ft ON ft.media_file_id = mf.id AND ft.lang = ?
         WHERE mp.is_completed = 0 AND w.is_missing = 0 AND mf.is_missing = 0
         ORDER BY mp.updated_at DESC, mp.media_file_id DESC
         LIMIT ?`,
     )
-    .all(limit);
+    .all(lang, lang, limit);
 
   const items = rows.map((r) => ({
     work: {

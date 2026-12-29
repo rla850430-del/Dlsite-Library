@@ -24,6 +24,7 @@ const HELP = `사용법: node scripts/import-translations.js <파일 또는 폴�
   --no-backup         적용 전 기존 번역 행 백업(JSON) 생략
   --db <경로>         DB 경로 (기본 DLIB_DB 또는 data/library.db)
   --backup-root <폴더>  백업 위치 (기본 backup/)
+  --lang <언어>       번역 언어: ko(기본)/zh/ja/en (해당 언어의 번역으로 적용)
   --help              이 도움말`;
 
 function parseArgs(argv) {
@@ -34,6 +35,7 @@ function parseArgs(argv) {
     backup: true,
     db: null,
     backupRoot: null,
+    lang: 'ko',
     inputs: [],
     help: false,
   };
@@ -52,7 +54,11 @@ function parseArgs(argv) {
     else if (a === '--help' || a === '-h') opts.help = true;
     else if (a === '--db') opts.db = next();
     else if (a === '--backup-root') opts.backupRoot = next();
-    else if (a.startsWith('--')) throw new Error(`알 수 없는 옵션입니다: ${a}`);
+    else if (a === '--lang') {
+      const v = next().toLowerCase();
+      if (!['ko', 'zh', 'ja', 'en'].includes(v)) throw new Error('--lang 은 ko, zh, ja, en 중 하나여야 합니다.');
+      opts.lang = v;
+    } else if (a.startsWith('--')) throw new Error(`알 수 없는 옵션입니다: ${a}`);
     else opts.inputs.push(a);
   }
   return opts;
@@ -89,8 +95,8 @@ export function runImport(argv, { log = console.log, now = new Date() } = {}) {
       log('[가져오기] 처리할 .md 파일이 없습니다.');
       return 1;
     }
-    const plan = planTranslationImport(db, files, { overwrite: opts.overwrite });
-    log(`[가져오기] ${opts.apply ? '적용' : '미리보기(dry-run) — 실제 반영하려면 --apply'} · 파일 ${files.length}개`);
+    const plan = planTranslationImport(db, files, { overwrite: opts.overwrite, lang: opts.lang });
+    log(`[가져오기] ${opts.apply ? '적용' : '미리보기(dry-run) — 실제 반영하려면 --apply'} · 파일 ${files.length}개 · lang=${opts.lang}`);
     for (const f of plan.files) {
       const rel = path.basename(f.file);
       log(`  파일 ${rel}: ${f.error ? f.error : `${f.type ?? '-'} ${f.entries}항목`}`);

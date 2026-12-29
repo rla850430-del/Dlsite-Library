@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { saveProgress, type MediaFile } from '../api';
+import { useT } from '../i18n';
 import { displayFileName } from '../settings';
 import { Placeholder } from './ui';
 
 // 이미지 파일 뷰어: 썸네일 그리드 + 라이트박스(키보드/터치/프리로드/페이지 진행률 저장)
 export function ImageGallery({ files }: { files: MediaFile[] }) {
+  const t = useT();
   const [openIdx, setOpenIdx] = useState<number | null>(null);
   const [failedIds, setFailedIds] = useState<Set<number>>(new Set());
   const touchX = useRef<number | null>(null);
@@ -52,7 +54,7 @@ export function ImageGallery({ files }: { files: MediaFile[] }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [openIdx, go, close]);
 
-  if (files.length === 0) return <p className="muted">이미지 파일이 없습니다.</p>;
+  if (files.length === 0) return <p className="muted">{t('이미지 파일이 없습니다.')}</p>;
 
   return (
     <div className="image-gallery">
@@ -67,7 +69,7 @@ export function ImageGallery({ files }: { files: MediaFile[] }) {
               className="image-thumb"
               onClick={() => setOpenIdx(i)}
               title={displayFileName(f)}
-              aria-label={`${i + 1}번째 이미지 ${displayFileName(f)} 크게 보기`}
+              aria-label={t('{n}번째 이미지 {name} 크게 보기', { n: i + 1, name: displayFileName(f) })}
             >
               {failed || f.is_missing ? (
                 <Placeholder />
@@ -87,7 +89,7 @@ export function ImageGallery({ files }: { files: MediaFile[] }) {
                 />
               )}
               <span className="image-index">{i + 1}</span>
-              {resume && <span className="image-resume">이어보기 {f.progress!.page_index + 1}쪽</span>}
+              {resume && <span className="image-resume">{t('이어보기 {n}쪽', { n: f.progress!.page_index + 1 })}</span>}
             </button>
           );
         })}
@@ -98,7 +100,7 @@ export function ImageGallery({ files }: { files: MediaFile[] }) {
           className="lightbox"
           role="dialog"
           aria-modal="true"
-          aria-label="이미지 뷰어"
+          aria-label={t('이미지 뷰어')}
           onClick={close}
           onTouchStart={(e) => {
             touchX.current = e.touches[0]?.clientX ?? null;
@@ -116,16 +118,16 @@ export function ImageGallery({ files }: { files: MediaFile[] }) {
             </span>
             <span className="lightbox-actions">
               <a className="btn" href={current.download_url} download onClick={(e) => e.stopPropagation()}>
-                다운로드
+                {t('다운로드')}
               </a>
-              <button type="button" className="btn" onClick={close} aria-label="닫기">
-                닫기 (ESC)
+              <button type="button" className="btn" onClick={close} aria-label={t('닫기')}>
+                {t('닫기 (ESC)')}
               </button>
             </span>
           </div>
           <div className="lightbox-stage" onClick={(e) => e.stopPropagation()}>
             {files.length > 1 && (
-              <button type="button" className="lightbox-nav prev" aria-label="이전 이미지" onClick={() => go(openIdx - 1)}>
+              <button type="button" className="lightbox-nav prev" aria-label={t('이전 이미지')} onClick={() => go(openIdx - 1)}>
                 ‹
               </button>
             )}
@@ -133,7 +135,7 @@ export function ImageGallery({ files }: { files: MediaFile[] }) {
               <img src={current.stream_url} alt={displayFileName(current)} />
             </div>
             {files.length > 1 && (
-              <button type="button" className="lightbox-nav next" aria-label="다음 이미지" onClick={() => go(openIdx + 1)}>
+              <button type="button" className="lightbox-nav next" aria-label={t('다음 이미지')} onClick={() => go(openIdx + 1)}>
                 ›
               </button>
             )}

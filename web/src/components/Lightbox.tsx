@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useT } from '../i18n';
 
 export interface LightboxImage {
   url: string;
@@ -21,6 +22,7 @@ export function Lightbox({
   onIndex: (i: number) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const touchX = useRef<number | null>(null);
   const current = images[index];
 
@@ -54,7 +56,7 @@ export function Lightbox({
       className="lightbox"
       role="dialog"
       aria-modal="true"
-      aria-label="이미지 크게 보기"
+      aria-label={t('이미지 크게 보기')}
       onClick={onClose}
       onTouchStart={(e) => {
         touchX.current = e.touches[0]?.clientX ?? null;
@@ -73,8 +75,8 @@ export function Lightbox({
           {index + 1} / {images.length}
           {current.label ? ` · ${current.label}` : ''}
         </span>
-        <button type="button" className="btn" onClick={onClose} aria-label="닫기">
-          닫기 (ESC)
+        <button type="button" className="btn" onClick={onClose} aria-label={t('닫기')}>
+          {t('닫기 (ESC)')}
         </button>
       </div>
       <div className="lightbox-stage" onClick={stop}>
@@ -82,14 +84,14 @@ export function Lightbox({
           <button
             type="button"
             className="lightbox-nav prev"
-            aria-label="이전 이미지"
+            aria-label={t('이전 이미지')}
             onClick={() => onIndex((index - 1 + images.length) % images.length)}
           >
             ‹
           </button>
         )}
         <div className={`lightbox-media ${current.blur ? 'is-blurred' : ''}`}>
-          <img src={current.url} alt={current.label || '이미지'} className={current.blur ? 'blurred-img' : ''} />
+          <img src={current.url} alt={current.label || t('이미지')} className={current.blur ? 'blurred-img' : ''} />
           {current.blur && (
             <button
               type="button"
@@ -98,7 +100,7 @@ export function Lightbox({
                 if (current.onReveal) current.onReveal();
               }}
             >
-              R18 · 클릭하여 표시
+              {t('R18 · 클릭하여 표시')}
             </button>
           )}
         </div>
@@ -106,7 +108,7 @@ export function Lightbox({
           <button
             type="button"
             className="lightbox-nav next"
-            aria-label="다음 이미지"
+            aria-label={t('다음 이미지')}
             onClick={() => onIndex((index + 1) % images.length)}
           >
             ›

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiText, formatTime, type MediaFile } from '../api';
 import { activeCueIndex, parseVtt, type VttCue } from '../lib/vtt';
+import { useT } from '../i18n';
 import { usePlayback } from '../playback';
 import { displayFileName } from '../settings';
 
@@ -19,6 +20,7 @@ export function AudioPlayer({
   files: MediaFile[];
   subtitles: MediaFile[];
 }) {
+  const t = useT();
   const pb = usePlayback();
   const { setAudioFullVisible, syncFiles, startPlayback, selectTrack: pbSelectTrack, togglePlay, seek, setRate, setVolume, setSubId } = pb;
   const active = pb.kind === 'audio' && pb.workId === workId;
@@ -79,7 +81,7 @@ export function AudioPlayer({
     activeCueRef.current?.scrollIntoView({ block: 'nearest' });
   }, [cueIdx]);
 
-  if (!file) return <p className="muted">재생할 오디오 파일이 없습니다.</p>;
+  if (!file) return <p className="muted">{t('재생할 오디오 파일이 없습니다.')}</p>;
 
   const start = (index: number) => {
     startPlayback('audio', workId, workTitle, files, subtitles, index, { subId, autoPlay: true });
@@ -103,7 +105,7 @@ export function AudioPlayer({
             {idx + 1} / {files.length}
           </span>{' '}
           <span title={file.file_name_ko ? file.file_name : undefined}>{displayFileName(file)}</span>
-          {active && pb.error && <span className="error-text"> · {pb.error}</span>}
+          {active && pb.error && <span className="error-text"> · {t(pb.error)}</span>}
         </div>
         <div className="player-controls">
           <button
@@ -111,21 +113,21 @@ export function AudioPlayer({
             className="btn"
             onClick={() => onSelectTrack(idx - 1, playing)}
             disabled={idx <= 0}
-            aria-label="이전 트랙"
+            aria-label={t('이전 트랙')}
           >
-            ⏮ 이전
+            ⏮ {t('이전')}
           </button>
-          <button type="button" className="btn btn-primary" onClick={onTogglePlay} aria-label={playing ? '일시정지' : '재생'}>
-            {playing ? '⏸ 일시정지' : '▶ 재생'}
+          <button type="button" className="btn btn-primary" onClick={onTogglePlay} aria-label={playing ? t('일시정지') : t('재생')}>
+            {playing ? `⏸ ${t('일시정지')}` : `▶ ${t('재생')}`}
           </button>
           <button
             type="button"
             className="btn"
             onClick={() => onSelectTrack(idx + 1, playing)}
             disabled={idx >= files.length - 1}
-            aria-label="다음 트랙"
+            aria-label={t('다음 트랙')}
           >
-            다음 ⏭
+            {t('다음')} ⏭
           </button>
         </div>
         <div className="seek-row">
@@ -138,27 +140,27 @@ export function AudioPlayer({
             step={0.1}
             value={Math.min(currentTime, duration || 0)}
             disabled={!active || duration <= 0}
-            aria-label="재생 위치"
+            aria-label={t('재생 위치')}
             onChange={(e) => seek(Number(e.target.value))}
           />
           <span className="time">{formatTime(duration)}</span>
         </div>
         <div className="player-options">
           <label>
-            볼륨{' '}
+            {t('볼륨')}{' '}
             <input
               type="range"
               min={0}
               max={1}
               step={0.05}
               value={volume}
-              aria-label="볼륨"
+              aria-label={t('볼륨')}
               onChange={(e) => setVolume(Number(e.target.value))}
             />
           </label>
           <label>
-            배속{' '}
-            <select value={rate} aria-label="재생 속도" onChange={(e) => setRate(Number(e.target.value))}>
+            {t('배속')}{' '}
+            <select value={rate} aria-label={t('재생 속도')} onChange={(e) => setRate(Number(e.target.value))}>
               {RATES.map((r) => (
                 <option key={r} value={r}>
                   {r}x
@@ -167,17 +169,17 @@ export function AudioPlayer({
             </select>
           </label>
           <label>
-            자막{' '}
+            {t('자막')}{' '}
             <select
               value={subId}
-              aria-label="자막 선택"
+              aria-label={t('자막 선택')}
               onChange={(e) => {
                 const next = e.target.value === '' ? '' : Number(e.target.value);
                 if (active) setSubId(next);
                 else setPreSubId(next);
               }}
             >
-              <option value="">자막 없음</option>
+              <option value="">{t('자막 없음')}</option>
               {subtitles.map((s) => (
                 <option key={s.id} value={s.id}>
                   {displayFileName(s)}
@@ -190,11 +192,11 @@ export function AudioPlayer({
 
       {subtitles.length > 0 && subId !== '' && (
         <div className="subtitle-panel" aria-live="off">
-          <div className="subtitle-head">자막</div>
+          <div className="subtitle-head">{t('자막')}</div>
           {subError ? (
             <p className="error-text">{subError}</p>
           ) : cues.length === 0 ? (
-            <p className="muted">자막 내용이 비어 있습니다.</p>
+            <p className="muted">{t('자막 내용이 비어 있습니다.')}</p>
           ) : (
             <div className="subtitle-list">
               {cues.map((c, i) => (
@@ -206,7 +208,7 @@ export function AudioPlayer({
                     if (active) seek(c.start);
                     else start(idx);
                   }}
-                  title="클릭하면 해당 시점으로 이동"
+                  title={t('클릭하면 해당 시점으로 이동')}
                 >
                   <span className="cue-time">{formatTime(c.start)}</span>
                   <span className="cue-text">{c.text}</span>
@@ -233,19 +235,19 @@ export function AudioPlayer({
                 {displayFileName(f)}
               </span>
               {completedIds.has(f.id) && (
-                <span className="track-done" title="완료">
+                <span className="track-done" title={t('완료')}>
                   ✓
                 </span>
               )}
-              {f.is_missing && <span className="track-missing">파일 없음</span>}
+              {f.is_missing && <span className="track-missing">{t('파일 없음')}</span>}
               {f.duration_sec ? <span className="track-dur">{formatTime(f.duration_sec)}</span> : null}
             </button>
             <a
               className="btn track-download"
               href={f.download_url}
               download
-              aria-label={`${displayFileName(f)} 원본 다운로드`}
-              title="원본 다운로드"
+              aria-label={t('{name} 원본 다운로드', { name: displayFileName(f) })}
+              title={t('원본 다운로드')}
             >
               ⭳
             </a>

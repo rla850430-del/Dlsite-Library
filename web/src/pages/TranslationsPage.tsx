@@ -1,8 +1,10 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useT } from '../i18n';
 import {
   AI_TRANSLATION_TYPES,
   FILE_TRANSLATION_KINDS,
   FILE_TRANSLATION_KIND_LABELS,
+  LANG_NAMES,
   TRANSLATION_TYPES,
   TRANSLATION_TYPE_LABELS,
   apiRequest,
@@ -23,6 +25,7 @@ import {
 } from '../api';
 import { useAsync } from '../hooks';
 import { useAdminToken } from '../adminToken';
+import { useSettings } from '../settings';
 import { EmptyBox, ErrorBox, Loading } from '../components/ui';
 
 type Scope = 'untranslated' | 'changed' | 'all';
@@ -122,6 +125,7 @@ function BatchCard({
   canDelete: boolean;
   onDelete: (batch: string) => Promise<boolean>;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(initiallyOpen);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -149,9 +153,7 @@ function BatchCard({
       </summary>
       <div className="tr-batch-body">
         <div className="tr-batch-actions">
-          <a className="btn btn-primary" href={archiveHref(batch.batch)} download>
-            전체 ZIP 다운로드
-          </a>
+          <a className="btn btn-primary" href={archiveHref(batch.batch)} download>{t("전체 ZIP 다운로드")}</a>
           <a className="btn" href={fileHref(batch.batch, 'manifest.json')} download>
             manifest.json
           </a>
@@ -162,18 +164,14 @@ function BatchCard({
               onClick={() => setConfirming(true)}
               disabled={!canDelete}
               title={canDelete ? '이 배치의 서버 저장 폴더와 내보내기 이력을 삭제합니다.' : '관리자 토큰을 입력하면 삭제할 수 있습니다.'}
-            >
-              삭제
-            </button>
+            >{t("삭제")}</button>
           ) : (
-            <span className="tr-delete-confirm" role="group" aria-label="내보내기 삭제 확인">
-              <span>배치 폴더와 이력을 삭제할까요?</span>
+            <span className="tr-delete-confirm" role="group" aria-label={t("내보내기 삭제 확인")}>
+              <span>{t("배치 폴더와 이력을 삭제할까요?")}</span>
               <button type="button" className="btn btn-danger" onClick={() => void doDelete()} disabled={deleting}>
-                {deleting ? '삭제 중…' : '삭제'}
+                {deleting ? t('삭제 중…') : t('삭제')}
               </button>
-              <button type="button" className="btn btn-ghost" onClick={() => setConfirming(false)} disabled={deleting}>
-                취소
-              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setConfirming(false)} disabled={deleting}>{t("취소")}</button>
             </span>
           )}
           <span className="muted tr-folder">서버 저장 폴더: {batch.dir_name}</span>
@@ -225,6 +223,8 @@ function ImportPanel({
   adminHeaders: Record<string, string>;
   onApplied: () => void;
 }) {
+  const t = useT();
+  const { trLang } = useSettings();
   const [mode, setMode] = useState<'upload' | 'batch'>('upload');
   const [batch, setBatch] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -291,11 +291,12 @@ function ImportPanel({
       if (mode === 'batch') {
         res = await apiRequest<TranslationImportPreview>('/api/v1/translations/import/preview', {
           method: 'POST',
-          body: { batch, overwrite },
+          body: { batch, overwrite, lang: trLang },
         });
       } else {
         const form = new FormData();
         form.append('overwrite', overwrite ? 'true' : 'false');
+        form.append('lang', trLang);
         for (const f of files) form.append('files', f, f.name);
         res = await apiUpload<TranslationImportPreview>('/api/v1/translations/import/preview', form);
       }
@@ -338,23 +339,21 @@ function ImportPanel({
   const applyDisabled = busyAction !== null || !preview || preview.applicable === 0 || tokenMissing;
 
   return (
-    <section className="panel tr-import" aria-label="번역 가져오기">
-      <h2>번역 가져오기</h2>
-      <p className="muted tr-import-lead">
-        내보낸 MD 파일을 번역해 편집한 뒤 업로드하거나 서버에 저장된 배치를 골라 <strong>미리보기</strong>로 확인하고{' '}
-        <strong>적용</strong>합니다. 적용 전 기존 번역은 자동으로 백업되며, 실제 적용은 미리보기에서 확인한 내용 그대로만 실행됩니다.
-      </p>
+    <section className="panel tr-import" aria-label={t("번역 가져오기")}>
+      <h2>{t("번역 가져오기")}</h2>
+      <p className="muted tr-import-lead">{t("내보낸 MD 파일을 번역해 편집한 뒤 업로드하거나 서버에 저장된 배치를 골라")}<strong>{t("미리보기")}</strong>로 확인하고{' '}
+        <strong>{t("적용")}</strong>{t("합니다. 적용 전 기존 번역은 자동으로 백업되며, 실제 적용은 미리보기에서 확인한 내용 그대로만 실행됩니다.")}</p>
 
       <form className="tr-form" onSubmit={runPreview}>
-        <div className="tr-row" role="radiogroup" aria-label="가져올 대상 선택">
-          <span className="tr-label">가져올 대상</span>
+        <div className="tr-row" role="radiogroup" aria-label={t("가져올 대상 선택")}>
+          <span className="tr-label">{t("가져올 대상")}</span>
           <label className="tr-check">
             <input type="radio" name="tr-import-mode" checked={mode === 'upload'} onChange={() => switchMode('upload')} />
-            <span>파일 업로드 (MD/ZIP)</span>
+            <span>{t("파일 업로드 (MD/ZIP)")}</span>
           </label>
           <label className="tr-check">
             <input type="radio" name="tr-import-mode" checked={mode === 'batch'} onChange={() => switchMode('batch')} />
-            <span>서버 배치 선택</span>
+            <span>{t("서버 배치 선택")}</span>
           </label>
         </div>
 
@@ -367,7 +366,7 @@ function ImportPanel({
               multiple
               accept=".md,.zip"
               onChange={onFilesChange}
-              aria-label="번역 파일 선택"
+              aria-label={t("번역 파일 선택")}
             />
             <span className="muted tr-hint">
               {files.length > 0
@@ -378,15 +377,13 @@ function ImportPanel({
                 : '편집한 MD 파일 여러 개 또는 그 파일들이 든 ZIP 을 선택하세요. (최대 32MB)'}
             </span>
             {files.length > 0 && (
-              <button type="button" className="btn btn-ghost" onClick={clearFiles} disabled={busyAction !== null}>
-                선택 해제
-              </button>
+              <button type="button" className="btn btn-ghost" onClick={clearFiles} disabled={busyAction !== null}>{t("선택 해제")}</button>
             )}
           </div>
         ) : (
           <div className="tr-row">
             <label className="tr-batch-select">
-              <span className="tr-label">서버 배치</span>
+              <span className="tr-label">{t("서버 배치")}</span>
               <select
                 className="input"
                 value={batch}
@@ -396,7 +393,7 @@ function ImportPanel({
                   setApplyResult(null);
                 }}
                 disabled={batches.length === 0}
-                aria-label="가져올 서버 배치"
+                aria-label={t("가져올 서버 배치")}
               >
                 {batches.map((b) => (
                   <option key={b.batch} value={b.batch}>
@@ -405,15 +402,15 @@ function ImportPanel({
                 ))}
               </select>
             </label>
-            {batches.length === 0 && <span className="muted tr-hint">서버에 내보낸 배치가 없습니다. 먼저 내보내기를 실행하세요.</span>}
+            {batches.length === 0 && <span className="muted tr-hint">{t("서버에 내보낸 배치가 없습니다. 먼저 내보내기를 실행하세요.")}</span>}
           </div>
         )}
 
         <div className="tr-row">
-          <span className="tr-label">옵션</span>
+          <span className="tr-label">{t("옵션")}</span>
           <label
             className="tr-check"
-            title="기존 번역과 다른 값이면 덮어씁니다(CLI --overwrite). 미지정 시 기존 번역과 다른 항목은 건너뜁니다."
+            title={t("기존 번역과 다른 값이면 덮어씁니다(CLI --overwrite). 미지정 시 기존 번역과 다른 항목은 건너뜁니다.")}
           >
             <input
               type="checkbox"
@@ -423,24 +420,22 @@ function ImportPanel({
                 resetPreview();
               }}
             />
-            <span>기존 번역과 다르면 덮어쓰기</span>
+            <span>{t("기존 번역과 다르면 덮어쓰기")}</span>
           </label>
-          <label className="tr-check" title="적용 직전에 전체 DB 스냅샷도 backup 폴더에 만듭니다(CLI --backup-db).">
+          <label className="tr-check" title={t("적용 직전에 전체 DB 스냅샷도 backup 폴더에 만듭니다(CLI --backup-db).")}>
             <input type="checkbox" checked={backupDb} onChange={(e) => setBackupDb(e.target.checked)} />
-            <span>DB 스냅샷도 백업</span>
+            <span>{t("DB 스냅샷도 백업")}</span>
           </label>
         </div>
 
         <div className="tr-actions">
           <button type="submit" className="btn btn-primary" disabled={!canPreview}>
-            {busyAction === 'preview' ? '미리보는 중…' : '미리보기'}
+            {busyAction === 'preview' ? t('미리보는 중…') : t('미리보기')}
           </button>
           {preview && (
-            <button type="button" className="btn btn-ghost" onClick={resetPreview} disabled={busyAction !== null}>
-              미리보기 취소
-            </button>
+            <button type="button" className="btn btn-ghost" onClick={resetPreview} disabled={busyAction !== null}>{t("미리보기 취소")}</button>
           )}
-          <span className="muted tr-hint">미리보기는 DB 를 변경하지 않습니다.</span>
+          <span className="muted tr-hint">{t("미리보기는 DB 를 변경하지 않습니다.")}</span>
         </div>
 
         {message && (
@@ -450,9 +445,9 @@ function ImportPanel({
         )}
 
         {preview && (
-          <div className="tr-preview" role="region" aria-label="가져오기 미리보기">
+          <div className="tr-preview" role="region" aria-label={t("가져오기 미리보기")}>
             <div className="tr-preview-head">
-              <strong>미리보기 결과</strong>
+              <strong>{t("미리보기 결과")}</strong>
               <span className="muted">
                 {preview.source === 'batch'
                   ? `서버 배치 ${preview.batch}`
@@ -552,7 +547,7 @@ function ImportPanel({
             )}
             <div className="tr-apply-row">
               <button type="button" className="btn btn-primary" onClick={() => void applyImport()} disabled={applyDisabled}>
-                {busyAction === 'apply' ? '적용 중…' : `적용 (${n(preview.applicable)}건)`}
+                {busyAction === 'apply' ? t('적용 중…') : `${t('적용')} (${n(preview.applicable)}${t('건')})`}
               </button>
               <span className="muted tr-hint">
                 {preview.applicable === 0
@@ -600,6 +595,8 @@ function AiTranslatePanel({
   adminHeaders: Record<string, string>;
   onApplied: () => void;
 }) {
+  const t = useT();
+  const { trLang } = useSettings();
   const [status, setStatus] = useState<AiStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
   const [aiTypes, setAiTypes] = useState<Record<AiTranslationType, boolean>>({
@@ -728,6 +725,7 @@ function AiTranslatePanel({
         body: {
           types: selectedTypes,
           scope,
+          lang: trLang,
           model: model || null,
           ...(filesSelected ? { file_kinds: selectedFileKinds } : {}),
           ...(translateAll ? { all: true } : { limit: limitNum }),
@@ -773,23 +771,18 @@ function AiTranslatePanel({
   const defaultOption = status ? status.default_name || status.default_model || null : null;
 
   return (
-    <section className="panel tr-import tr-ai" aria-label="AI 번역">
-      <h2>
-        AI 번역 <span className="muted tr-ai-tag">OpenCode</span>
+    <section className="panel tr-import tr-ai" aria-label={t("AI 번역")}>
+      <h2>{t("AI 번역")}<span className="muted tr-ai-tag">OpenCode</span>
       </h2>
       <p className="muted tr-import-lead">
-        OpenCode CLI(<code>opencode api</code>)로 미번역 항목의 한국어 초안을 만들고, 검증을 통과한 번역을 <strong>바로 DB에 적용</strong>
-        합니다. 적용 전 기존 번역은 자동 백업되며, 결과는 AI 모델 품질에 따라 부정확할 수 있으니 반영 내역을 확인하세요.
-      </p>
+        OpenCode CLI(<code>opencode api</code>{t(")로 미번역 항목의 한국어 초안을 만들고, 검증을 통과한 번역을")}<strong>{t("바로 DB에 적용")}</strong>{t("합니다. 적용 전 기존 번역은 자동 백업되며, 결과는 AI 모델 품질에 따라 부정확할 수 있으니 반영 내역을 확인하세요.")}</p>
 
-      {statusLoading && !status && <Loading label="AI 번역 상태를 확인하는 중…" />}
+      {statusLoading && !status && <Loading label={t("AI 번역 상태를 확인하는 중…")} />}
 
       {status && !status.available && (
         <div className="tr-result tr-result-error" role="status">
           <span>OpenCode를 사용할 수 없습니다. {status.reason || ''}</span>
-          <button type="button" className="btn btn-ghost" onClick={() => void loadStatus(true)} disabled={statusLoading}>
-            다시 확인
-          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => void loadStatus(true)} disabled={statusLoading}>{t("다시 확인")}</button>
         </div>
       )}
 
@@ -803,12 +796,12 @@ function AiTranslatePanel({
         >
           <div className="tr-row">
             <label className="tr-ai-model-row">
-              <span className="tr-label">모델</span>
+              <span className="tr-label">{t("모델")}</span>
               <select
                 className="input tr-ai-model"
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
-                aria-label="AI 번역 모델"
+                aria-label={t("AI 번역 모델")}
               >
                 <option value="">OpenCode 기본 모델{defaultOption ? ` (${defaultOption})` : ''}</option>
                 {status.models
@@ -820,28 +813,35 @@ function AiTranslatePanel({
                   ))}
               </select>
             </label>
-            <button type="button" className="btn btn-ghost" onClick={() => void loadStatus(true)} disabled={statusLoading}>
-              모델 새로고침
-            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => void loadStatus(true)} disabled={statusLoading}>{t("모델 새로고침")}</button>
           </div>
           <div className="tr-row">
-            <span className="tr-label">대상</span>
-            {AI_TRANSLATION_TYPES.map((t) => {
-              const untranslated = t === 'files' ? fileUntranslated : stats ? stats[t].untranslated : null;
+            <span className="tr-label">{t('번역 대상 언어')}</span>
+            <strong>{LANG_NAMES[trLang]}</strong>
+            <span className="muted tr-hint">{t('헤더의 번역 언어 선택기에서 바꿀 수 있습니다. 이 언어로 번역·저장되며, 화면에도 이 언어의 번역이 표시됩니다.')}</span>
+          </div>
+          <div className="tr-row">
+            <span className="tr-label">{t("대상")}</span>
+            {AI_TRANSLATION_TYPES.map((typeKey) => {
+              const untranslated = typeKey === 'files' ? fileUntranslated : stats ? stats[typeKey].untranslated : null;
               return (
                 <label
-                  key={t}
+                  key={typeKey}
                   className="tr-check"
-                  title={t === 'files' ? '파일명에 일본어가 포함된 내부 파일명을 한국어로 번역해 화면에 표시합니다(원본 파일명은 유지).' : undefined}
+                  title={
+                    typeKey === 'files'
+                      ? t('파일명에 일본어가 포함된 내부 파일명을 선택한 번역 언어로 번역해 화면에 표시합니다(원본 파일명은 유지).')
+                      : undefined
+                  }
                 >
                   <input
                     type="checkbox"
-                    checked={aiTypes[t]}
-                    onChange={(e) => setAiTypes({ ...aiTypes, [t]: e.target.checked })}
+                    checked={aiTypes[typeKey]}
+                    onChange={(e) => setAiTypes({ ...aiTypes, [typeKey]: e.target.checked })}
                   />
                   <span>
-                    {TRANSLATION_TYPE_LABELS[t]}
-                    {stats ? ` (미번역 ${untranslated!.toLocaleString()})` : ''}
+                    {t(TRANSLATION_TYPE_LABELS[typeKey])}
+                    {stats ? ` (${t('미번역 {n}', { n: untranslated!.toLocaleString() })})` : ''}
                   </span>
                 </label>
               );
@@ -849,7 +849,7 @@ function AiTranslatePanel({
           </div>
           {filesSelected && (
             <div className="tr-row">
-              <span className="tr-label">파일명 대상</span>
+              <span className="tr-label">{t("파일명 대상")}</span>
               {FILE_TRANSLATION_KINDS.map((k) => {
                 const kst = stats?.files.by_kind[k];
                 return (
@@ -867,23 +867,21 @@ function AiTranslatePanel({
                   </label>
                 );
               })}
-              <span className="muted tr-hint">
-                파일명에 일본어가 포함된 파일만 대상(숫자·영문·한글만 있는 이름은 제외). 원본·다운로드 파일명은 그대로입니다.
-              </span>
+              <span className="muted tr-hint">{t("파일명에 일본어가 포함된 파일만 대상(숫자·영문·한글만 있는 이름은 제외). 원본·다운로드 파일명은 그대로입니다.")}</span>
             </div>
           )}
           <div className="tr-row">
-            <span className="tr-label">범위</span>
-            <label className="tr-check" title="아직 번역이 없는 항목만">
+            <span className="tr-label">{t("범위")}</span>
+            <label className="tr-check" title={t("아직 번역이 없는 항목만")}>
               <input type="radio" name="tr-ai-scope" checked={scope === 'untranslated'} onChange={() => setScope('untranslated')} />
-              <span>미번역만 (기본)</span>
+              <span>{t("미번역만 (기본)")}</span>
             </label>
-            <label className="tr-check" title="미번역 + 원문이 바뀐 기존 번역(기존 번역 갱신 포함)">
+            <label className="tr-check" title={t("미번역 + 원문이 바뀐 기존 번역(기존 번역 갱신 포함)")}>
               <input type="radio" name="tr-ai-scope" checked={scope === 'changed'} onChange={() => setScope('changed')} />
-              <span>원문 변경 포함 (기존 번역 갱신)</span>
+              <span>{t("원문 변경 포함 (기존 번역 갱신)")}</span>
             </label>
             <label className="tr-chunk">
-              <span className="muted">유형당 건수</span>
+              <span className="muted">{t("유형당 건수")}</span>
               <input
                 className="input tr-chunk-input"
                 type="number"
@@ -892,20 +890,20 @@ function AiTranslatePanel({
                 value={limit}
                 onChange={(e) => setLimit(e.target.value)}
                 disabled={translateAll}
-                aria-label="유형당 건수"
+                aria-label={t("유형당 건수")}
               />
             </label>
             <label
               className="tr-check"
-              title="선택한 유형의 남은 항목을 모두 번역합니다(건수 제한 없음). 호출이 많아 시간이 걸릴 수 있습니다."
+              title={t("선택한 유형의 남은 항목을 모두 번역합니다(건수 제한 없음). 호출이 많아 시간이 걸릴 수 있습니다.")}
             >
               <input
                 type="checkbox"
                 checked={translateAll}
                 onChange={(e) => setTranslateAll(e.target.checked)}
-                aria-label="전체 번역 (남은 항목 모두)"
+                aria-label={t("전체 번역 (남은 항목 모두)")}
               />
-              <span>전체 번역 (남은 항목 모두)</span>
+              <span>{t("전체 번역 (남은 항목 모두)")}</span>
             </label>
           </div>
           <div className="tr-actions">
@@ -936,7 +934,7 @@ function AiTranslatePanel({
                 onClick={() => void cancel()}
                 disabled={cancelling || Boolean(job?.cancel_requested)}
               >
-                {job?.cancel_requested || cancelling ? '중단 중…' : '중단'}
+                {job?.cancel_requested || cancelling ? t('중단 중…') : t('중단')}
               </button>
             )}
             <span className="muted tr-hint">
@@ -959,9 +957,9 @@ function AiTranslatePanel({
       )}
 
       {job && (
-        <div className="tr-preview tr-ai-job" role="region" aria-label="AI 번역 작업">
+        <div className="tr-preview tr-ai-job" role="region" aria-label={t("AI 번역 작업")}>
           <div className="tr-preview-head">
-            <strong>AI 번역 작업</strong>
+            <strong>{t("AI 번역 작업")}</strong>
             <span
               className={`pill ${
                 job.status === 'running' ? 'tr-pill-update' : job.status === 'completed' ? 'tr-pill-new' : 'tr-pill-warn'
@@ -999,8 +997,7 @@ function AiTranslatePanel({
             </div>
           )}
           {job.backup_dir && (
-            <p className="muted tr-hint">
-              기존 번역 백업: <code>backup/{job.backup_dir}</code> ({n(job.backup_files.length)}개 파일)
+            <p className="muted tr-hint">{t("기존 번역 백업:")}<code>backup/{job.backup_dir}</code> ({n(job.backup_files.length)}개 파일)
             </p>
           )}
           {job.errors.length > 0 && (
@@ -1045,7 +1042,7 @@ function AiTranslatePanel({
                   {Object.entries(job.skipped_by_reason || {})
                     .filter(([, c]) => c > 0)
                     .map(([r, c]) => (
-                      <span className="pill" key={r} title="건너뜀 사유">
+                      <span className="pill" key={r} title={t("건너뜀 사유")}>
                         {SKIP_REASON_LABELS[r] || r} {n(c)}
                       </span>
                     ))}
@@ -1063,7 +1060,7 @@ function AiTranslatePanel({
                   ))}
                 </ul>
               ) : (
-                <p className="muted tr-hint">표시할 항목이 없습니다(요약만 보관된 작업).</p>
+                <p className="muted tr-hint">{t("표시할 항목이 없습니다(요약만 보관된 작업).")}</p>
               )}
               {job.skipped > job.skipped_items.length && job.skipped_items.length > 0 && (
                 <p className="muted tr-hint">… 외 {n(job.skipped - job.skipped_items.length)}건 (목록은 일부만 표시)</p>
@@ -1081,7 +1078,7 @@ function AiTranslatePanel({
                   {Object.entries(job.failed_by_reason || {})
                     .filter(([, c]) => c > 0)
                     .map(([r, c]) => (
-                      <span className="pill" key={r} title="실패 사유">
+                      <span className="pill" key={r} title={t("실패 사유")}>
                         {SKIP_REASON_LABELS[r] || r} {n(c)}
                       </span>
                     ))}
@@ -1113,7 +1110,12 @@ function AiTranslatePanel({
 }
 
 export function TranslationsPage() {
-  const stats = useAsync<TranslationStats>((signal) => apiRequest<TranslationStats>('/api/v1/translations/stats', { signal }), []);
+  const t = useT();
+  const { trLang } = useSettings();
+  const stats = useAsync<TranslationStats>(
+    (signal) => apiRequest<TranslationStats>('/api/v1/translations/stats', { signal }),
+    [trLang],
+  );
   const settings = useAsync<TranslationSettings>(
     (signal) => apiRequest<TranslationSettings>('/api/v1/translations/settings', { signal }),
     [],
@@ -1159,6 +1161,7 @@ export function TranslationsPage() {
           include_changed: scope === 'changed',
           since_last_export: sinceLastExport,
           chunk_size: chunkValid ? chunkNum : 300,
+          lang: trLang,
         },
       });
       if (res.created && res.batch) {
@@ -1204,16 +1207,13 @@ export function TranslationsPage() {
 
   return (
     <div className="page translations-page">
-      <h1 className="page-title">번역</h1>
-      <p className="muted page-lead">
-        AI 번역(OpenCode)으로 작품 제목·태그명·시리즈명·파일명의 한국어 번역을 바로 반영하고, 번역 목록을 파일로 내보내거나 편집한 파일을 가져올 수 있습니다.
-        (파일명 번역은 AI 전용이며 작품 상세의 <strong>파일명 번역</strong> 버튼으로 작품별로도 실행할 수 있습니다.)
-      </p>
+      <h1 className="page-title">{t("번역")}</h1>
+      <p className="muted page-lead">{t("AI 번역(OpenCode)으로 작품 제목·태그명·시리즈명·파일명의 한국어 번역을 바로 반영하고, 번역 목록을 파일로 내보내거나 편집한 파일을 가져올 수 있습니다. (파일명 번역은 AI 전용이며 작품 상세의")}<strong>{t("파일명 번역")}</strong>{t("버튼으로 작품별로도 실행할 수 있습니다.)")}</p>
 
       {tokenRequired && (
         <div className="tr-token-box" role="note">
           <label className="tr-token">
-            <span className="tr-label">관리자 토큰</span>
+            <span className="tr-label">{t("관리자 토큰")}</span>
             <input
               type="password"
               className="input tr-token-input"
@@ -1221,30 +1221,27 @@ export function TranslationsPage() {
               onChange={(e) => onTokenChange(e.target.value)}
               autoComplete="off"
               placeholder="DLIB_ADMIN_TOKEN"
-              aria-label="관리자 토큰"
+              aria-label={t("관리자 토큰")}
             />
           </label>
-          <span className="muted tr-hint">
-            서버에 <code>DLIB_ADMIN_TOKEN</code> 이 설정되어 있어 AI 번역 시작·중단, 내보내기 생성·삭제, 가져오기 적용에 필요합니다. 이 브라우저 탭을 닫으면
-            지워집니다.
-          </span>
+          <span className="muted tr-hint">{t("서버에")}<code>DLIB_ADMIN_TOKEN</code>{t("이 설정되어 있어 AI 번역 시작·중단, 내보내기 생성·삭제, 가져오기 적용에 필요합니다. 이 브라우저 탭을 닫으면 지워집니다.")}</span>
         </div>
       )}
 
-      <section aria-label="번역 현황">
-        <h2 className="section-title">번역 현황</h2>
-        {stats.loading && !stats.data && <Loading label="번역 현황을 불러오는 중…" />}
+      <section aria-label={t("번역 현황")}>
+        <h2 className="section-title">{t("번역 현황")}</h2>
+        {stats.loading && !stats.data && <Loading label={t("번역 현황을 불러오는 중…")} />}
         {stats.error && <ErrorBox error={stats.error} onRetry={stats.reload} />}
         {stats.data && (
           <div className="tr-stats">
-            {([...TRANSLATION_TYPES, 'files'] as const).map((t) => {
-              const s = t === 'files' ? stats.data!.files : stats.data![t];
+            {([...TRANSLATION_TYPES, 'files'] as const).map((typeKey) => {
+              const s = typeKey === 'files' ? stats.data!.files : stats.data![typeKey];
               const pct = s.total > 0 ? Math.round((s.translated / s.total) * 100) : 0;
               return (
-                <div className="tr-stat" key={t}>
+                <div className="tr-stat" key={typeKey}>
                   <h3>
-                    {TRANSLATION_TYPE_LABELS[t]}
-                    {t === 'files' && <span className="muted"> (일본어 파일명)</span>}
+                    {t(TRANSLATION_TYPE_LABELS[typeKey])}
+                    {typeKey === 'files' && <span className="muted"> {t('(일본어 파일명)')}</span>}
                   </h3>
                   <div className="tr-stat-num">
                     {s.translated.toLocaleString()} <span className="muted">/ {s.total.toLocaleString()}</span>
@@ -1254,7 +1251,7 @@ export function TranslationsPage() {
                     <span style={{ width: `${pct}%` }} />
                   </div>
                   <div className="muted tr-stat-sub">
-                    미번역 {s.untranslated.toLocaleString()} · 원문 변경 {s.changed.toLocaleString()}
+                    {t('미번역 {u} · 원문 변경 {c}', { u: s.untranslated.toLocaleString(), c: s.changed.toLocaleString() })}
                   </div>
                 </div>
               );
@@ -1272,43 +1269,51 @@ export function TranslationsPage() {
         }}
       />
 
-      <section className="panel" aria-label="내보내기 설정">
-        <h2>새 내보내기</h2>
+      <section className="panel" aria-label={t("내보내기 설정")}>
+        <h2>{t("새 내보내기")}</h2>
+        <p className="muted tr-hint">
+          {t('내보내기·가져오기는 헤더의 번역 언어 선택기에서 고른 언어 기준으로 동작합니다.')} ({t('번역 언어')}:{' '}
+          <strong>{LANG_NAMES[trLang]}</strong>)
+        </p>
         <form className="tr-form" onSubmit={submit}>
           <div className="tr-row">
-            <span className="tr-label">대상</span>
-            {TRANSLATION_TYPES.map((t) => (
-              <label key={t} className="tr-check">
-                <input type="checkbox" checked={types[t]} onChange={(e) => setTypes({ ...types, [t]: e.target.checked })} />
-                <span>{TRANSLATION_TYPE_LABELS[t]}</span>
+            <span className="tr-label">{t("대상")}</span>
+            {TRANSLATION_TYPES.map((typeKey) => (
+              <label key={typeKey} className="tr-check">
+                <input
+                  type="checkbox"
+                  checked={types[typeKey]}
+                  onChange={(e) => setTypes({ ...types, [typeKey]: e.target.checked })}
+                />
+                <span>{t(TRANSLATION_TYPE_LABELS[typeKey])}</span>
               </label>
             ))}
           </div>
           <div className="tr-row">
-            <span className="tr-label">범위</span>
-            <label className="tr-check" title="아직 번역이 없는 항목만 내보냅니다 (기본)">
+            <span className="tr-label">{t("범위")}</span>
+            <label className="tr-check" title={t("아직 번역이 없는 항목만 내보냅니다 (기본)")}>
               <input type="radio" name="tr-scope" checked={scope === 'untranslated'} onChange={() => setScope('untranslated')} />
-              <span>미번역만 (기본)</span>
+              <span>{t("미번역만 (기본)")}</span>
             </label>
-            <label className="tr-check" title="미번역 + 원문이 바뀐 기존 번역">
+            <label className="tr-check" title={t("미번역 + 원문이 바뀐 기존 번역")}>
               <input type="radio" name="tr-scope" checked={scope === 'changed'} onChange={() => setScope('changed')} />
-              <span>원문 변경 포함</span>
+              <span>{t("원문 변경 포함")}</span>
             </label>
-            <label className="tr-check" title="번역 여부와 관계없이 전체">
+            <label className="tr-check" title={t("번역 여부와 관계없이 전체")}>
               <input type="radio" name="tr-scope" checked={scope === 'all'} onChange={() => setScope('all')} />
-              <span>전체 다시 내보내기</span>
+              <span>{t("전체 다시 내보내기")}</span>
             </label>
           </div>
           <div className="tr-row">
             <label
               className="tr-check"
-              title="이전에 내보낸 이력이 있는 항목은 제외합니다. 가져오기 전에 다시 내보내도 중복이 생기지 않습니다."
+              title={t("이전에 내보낸 이력이 있는 항목은 제외합니다. 가져오기 전에 다시 내보내도 중복이 생기지 않습니다.")}
             >
               <input type="checkbox" checked={sinceLastExport} onChange={(e) => setSinceLastExport(e.target.checked)} />
-              <span>이미 내보낸 항목 제외</span>
+              <span>{t("이미 내보낸 항목 제외")}</span>
             </label>
             <label className="tr-chunk">
-              <span className="muted">제목 파일당 건수</span>
+              <span className="muted">{t("제목 파일당 건수")}</span>
               <input
                 className="input tr-chunk-input"
                 type="number"
@@ -1317,13 +1322,13 @@ export function TranslationsPage() {
                 value={chunkSize}
                 onChange={(e) => setChunkSize(e.target.value)}
                 disabled={!types.titles}
-                aria-label="제목 파일당 건수"
+                aria-label={t("제목 파일당 건수")}
               />
             </label>
           </div>
           <div className="tr-actions">
             <button type="submit" className="btn btn-primary" disabled={busy || selectedTypes.length === 0 || (tokenRequired && trimmedToken === '')}>
-              {busy ? '내보내는 중…' : '내보내기'}
+              {busy ? t('내보내는 중…') : t('내보내기')}
             </button>
             <span className="muted tr-hint">
               {tokenRequired && trimmedToken === ''
@@ -1335,31 +1340,27 @@ export function TranslationsPage() {
             <div className={`tr-result ${result.ok ? 'tr-result-ok' : 'tr-result-error'}`} role="status">
               <span>{result.text}</span>
               {result.batch && (
-                <a className="btn btn-primary" href={archiveHref(result.batch)} download>
-                  전체 ZIP 다운로드
-                </a>
+                <a className="btn btn-primary" href={archiveHref(result.batch)} download>{t("전체 ZIP 다운로드")}</a>
               )}
             </div>
           )}
         </form>
       </section>
 
-      <section aria-label="내보낸 목록">
+      <section aria-label={t("내보낸 목록")}>
         <div className="tr-list-head">
           <h2 className="section-title">내보낸 목록 {items.length > 0 ? `(${items.length})` : ''}</h2>
-          <button type="button" className="btn btn-ghost" onClick={exportsState.reload} disabled={exportsState.loading}>
-            새로고침
-          </button>
+          <button type="button" className="btn btn-ghost" onClick={exportsState.reload} disabled={exportsState.loading}>{t("새로고침")}</button>
         </div>
         {deleteMsg && (
           <div className={`tr-result ${deleteMsg.ok ? 'tr-result-ok' : 'tr-result-error'} tr-delete-result`} role="status">
             <span>{deleteMsg.text}</span>
           </div>
         )}
-        {exportsState.loading && !exportsState.data && <Loading label="내보낸 목록을 불러오는 중…" />}
+        {exportsState.loading && !exportsState.data && <Loading label={t("내보낸 목록을 불러오는 중…")} />}
         {exportsState.error && <ErrorBox error={exportsState.error} onRetry={exportsState.reload} />}
         {exportsState.data && items.length === 0 && (
-          <EmptyBox>아직 내보낸 번역 목록이 없습니다. 위에서 내보내기를 실행하세요.</EmptyBox>
+          <EmptyBox>{t("아직 내보낸 번역 목록이 없습니다. 위에서 내보내기를 실행하세요.")}</EmptyBox>
         )}
         {items.map((b, idx) => (
           <BatchCard
@@ -1381,35 +1382,22 @@ export function TranslationsPage() {
         }}
       />
 
-      <section className="panel tr-guide" aria-label="번역·가져오기 방법">
-        <h2>번역하고 반영하는 방법</h2>
+      <section className="panel tr-guide" aria-label={t("번역·가져오기 방법")}>
+        <h2>{t("번역하고 반영하는 방법")}</h2>
         <ol>
           <li>
-            <strong>AI 번역</strong>(위쪽 패널)에서 모델·유형·건수를 고르고 <strong>AI 번역 시작</strong>을 누르면 검증을 통과한 번역이 바로 DB에
-            반영됩니다. 기존 번역은 자동 백업됩니다.
-          </li>
+            <strong>{t("AI 번역")}</strong>{t("(위쪽 패널)에서 모델·유형·건수를 고르고")}<strong>{t("AI 번역 시작")}</strong>{t("을 누르면 검증을 통과한 번역이 바로 DB에 반영됩니다. 기존 번역은 자동 백업됩니다.")}</li>
+          <li>{t("파일로 직접 번역하려면 내보낸 목록에서")}<strong>{t("전체 ZIP 다운로드")}</strong>{t("를 눌러 파일을 내려받아 풉니다. (제목은 300건씩 청크 파일로 나뉩니다.)")}</li>
           <li>
-            파일로 직접 번역하려면 내보낸 목록에서 <strong>전체 ZIP 다운로드</strong>를 눌러 파일을 내려받아 풉니다. (제목은 300건씩 청크 파일로 나뉩니다.)
+            {t('각 MD 파일에서')} {'<!-- dlib:ko:start -->'} {t('와')} {'<!-- dlib:ko:end -->'} {t('사이에만 선택한 번역 언어의 번역을 입력합니다. 항목 키(')}
+            {'<!-- dlib:... -->'}){t('와 마커는 바꾸지 않습니다.')}
           </li>
-          <li>
-            각 MD 파일에서 {'<!-- dlib:ko:start -->'} 와 {'<!-- dlib:ko:end -->'} 사이에만 한국어 번역을 입력합니다. 항목 키(
-            {'<!-- dlib:... -->'})와 마커는 바꾸지 않습니다.
-          </li>
-          <li>
-            아래의 <strong>번역 가져오기</strong>에서 편집한 MD(또는 ZIP)를 업로드하거나 서버 배치를 선택해 <strong>미리보기</strong>로
-            신규·갱신·건너뜀을 확인한 뒤 <strong>적용</strong>을 누릅니다. 기존 번역은 적용 전에 자동 백업됩니다. 필요 없는 내보내기 배치는 내보낸 목록의{' '}
-            <strong>삭제</strong>로 폴더와 이력을 함께 지울 수 있습니다.
-          </li>
+          <li>{t("아래의")}<strong>{t("번역 가져오기")}</strong>{t("에서 편집한 MD(또는 ZIP)를 업로드하거나 서버 배치를 선택해")}<strong>{t("미리보기")}</strong>{t("로 신규·갱신·건너뜀을 확인한 뒤")}<strong>{t("적용")}</strong>{t("을 누릅니다. 기존 번역은 적용 전에 자동 백업됩니다. 필요 없는 내보내기 배치는 내보낸 목록의")}{' '}
+            <strong>{t("삭제")}</strong>{t("로 폴더와 이력을 함께 지울 수 있습니다.")}</li>
         </ol>
-        <p className="muted tr-hint">CLI 로도 가져오거나 여러 옵션을 조합할 수 있습니다.</p>
-        <pre className="tr-cmd">{`node scripts/import-translations.js data/translations/export-<배치>          # 미리보기
-node scripts/import-translations.js data/translations/export-<배치> --apply  # 반영
-node scripts/import-translations.js data/translations/export-<배치> --apply --overwrite --backup-db`}</pre>
-        <p className="muted tr-note">
-          기본 저장 위치는 <code>data/translations</code> 이며 서버 설정(<code>DLIB_TRANSLATIONS_DIR</code>)으로 바꿀 수 있습니다. 태그 6개(ASMR, BSS,
-          OL, SF, SM, VTuber)처럼 번역이 필요 없는 라틴 문자 태그는 같은 값을 그대로 넣어 완료 처리할 수 있습니다. 서클·인물명, 요약, 폴더명은 번역
-          대상이 아닙니다.
-        </p>
+        <p className="muted tr-hint">{t("CLI 로도 가져오거나 여러 옵션을 조합할 수 있습니다.")}</p>
+        <pre className="tr-cmd">{'node scripts/import-translations.js data/translations/export-<배치>              # 미리보기\nnode scripts/import-translations.js data/translations/export-<배치> --apply      # 반영\nnode scripts/import-translations.js data/translations/export-<배치> --apply --overwrite --backup-db'}</pre>
+        <p className="muted tr-note">{t("기본 저장 위치는")}<code>data/translations</code>{t("이며 서버 설정(")}<code>DLIB_TRANSLATIONS_DIR</code>{t(")으로 바꿀 수 있습니다. 태그 6개(ASMR, BSS, OL, SF, SM, VTuber)처럼 번역이 필요 없는 라틴 문자 태그는 같은 값을 그대로 넣어 완료 처리할 수 있습니다. 서클·인물명, 요약, 폴더명은 번역 대상이 아닙니다.")}</p>
       </section>
     </div>
   );

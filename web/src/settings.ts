@@ -1,6 +1,9 @@
 import { createContext, useContext } from 'react';
 
 export type TitleMode = 'folder' | 'dlsite' | 'ko';
+// UI 언어와 번역 언어(표시 + 번역 대상)는 서로 따로 고른다.
+export type UiLang = 'ko' | 'zh' | 'ja' | 'en';
+export type TranslationLang = UiLang;
 
 export interface AppSettings {
   blur: boolean;
@@ -9,6 +12,10 @@ export interface AppSettings {
   setTitleMode: (v: TitleMode) => void;
   revealed: Set<string>;
   reveal: (key: string) => void;
+  uiLang: UiLang;
+  setUiLang: (v: UiLang) => void;
+  trLang: TranslationLang;
+  setTrLang: (v: TranslationLang) => void;
 }
 
 export const SettingsContext = createContext<AppSettings>({
@@ -18,6 +25,10 @@ export const SettingsContext = createContext<AppSettings>({
   setTitleMode: () => {},
   revealed: new Set<string>(),
   reveal: () => {},
+  uiLang: 'ko',
+  setUiLang: () => {},
+  trLang: 'ko',
+  setTrLang: () => {},
 });
 
 export function useSettings(): AppSettings {

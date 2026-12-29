@@ -28,6 +28,7 @@ const HELP = `사용법: node scripts/export-translations.js [옵션]
   --out <폴더>           출력 폴더 (기본 data/translations/export-<시각>)
   --history <폴더>       내보내기 이력 폴더 (기본 data/translations/history)
   --db <경로>            DB 경로 (기본 DLIB_DB 또는 data/library.db)
+  --lang <언어>          번역 언어: ko(기본)/zh/ja/en (해당 언어 기준으로 내보내기·현황 표시)
   --status               번역 현황만 출력하고 종료
   --help                 이 도움말`;
 
@@ -43,6 +44,7 @@ function parseArgs(argv) {
     out: null,
     history: null,
     db: null,
+    lang: 'ko',
   };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -60,7 +62,11 @@ function parseArgs(argv) {
     else if (a === '--out') opts.out = next();
     else if (a === '--history') opts.history = next();
     else if (a === '--db') opts.db = next();
-    else if (a === '--chunk-size') {
+    else if (a === '--lang') {
+      const v = next().toLowerCase();
+      if (!['ko', 'zh', 'ja', 'en'].includes(v)) throw new Error('--lang 은 ko, zh, ja, en 중 하나여야 합니다.');
+      opts.lang = v;
+    } else if (a === '--chunk-size') {
       const n = Number(next());
       if (!Number.isInteger(n) || n < 1) throw new Error('--chunk-size 는 1 이상의 정수여야 합니다.');
       opts.chunkSize = n;
@@ -103,8 +109,8 @@ export function runExport(argv, { log = console.log } = {}) {
   const db = initDb(dbPath);
   try {
     if (opts.status) {
-      const s = getTranslationStats(db);
-      log('[번역 현황]');
+      const s = getTranslationStats(db, opts.lang);
+      log(`[번역 현황 · lang=${opts.lang}]`);
       log(`  제목   : ${s.titles.translated.toLocaleString()} / ${s.titles.total.toLocaleString()} (미번역 ${s.titles.untranslated.toLocaleString()}, 원문 변경 ${s.titles.changed.toLocaleString()})`);
       log(`  태그   : ${s.tags.translated.toLocaleString()} / ${s.tags.total.toLocaleString()} (미번역 ${s.tags.untranslated.toLocaleString()}, 원문 변경 ${s.tags.changed.toLocaleString()})`);
       log(`  시리즈 : ${s.series.translated.toLocaleString()} / ${s.series.total.toLocaleString()} (미번역 ${s.series.untranslated.toLocaleString()}, 원문 변경 ${s.series.changed.toLocaleString()})`);
@@ -122,6 +128,7 @@ export function runExport(argv, { log = console.log } = {}) {
       includeChanged: opts.includeChanged,
       sinceLastExport: opts.sinceLastExport,
       chunkSize: opts.chunkSize,
+      lang: opts.lang,
     });
     const total = Object.values(res.counts).reduce((a, b) => a + b, 0);
     if (total === 0) {

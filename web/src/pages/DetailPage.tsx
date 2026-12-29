@@ -15,6 +15,7 @@ import {
 } from '../api';
 import { useAsync } from '../hooks';
 import { useAdminToken } from '../adminToken';
+import { useT } from '../i18n';
 import { displayFileName, displayTitle, isBlurred, useSettings, type TitleMode } from '../settings';
 import { AudioPlayer } from '../components/AudioPlayer';
 import { VideoPlayer } from '../components/VideoPlayer';
@@ -39,10 +40,14 @@ export function DetailPage() {
   const idNum = Number(workId);
   const valid = Number.isInteger(idNum) && idNum > 0;
   const s = useSettings();
+  const t = useT();
   const playback = usePlayback();
   const detail = useAsync<WorkDetail>(
-    (signal) => (valid ? apiRequest<WorkDetail>(`/api/v1/works/${idNum}`, { signal }) : Promise.reject(new Error('올바르지 않은 작품 번호입니다.'))),
-    [idNum],
+    (signal) =>
+      valid
+        ? apiRequest<WorkDetail>(`/api/v1/works/${idNum}`, { signal })
+        : Promise.reject(new Error(t('올바르지 않은 작품 번호입니다.'))),
+    [idNum, s.trLang],
   );
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<string | null>(null);
@@ -69,17 +74,25 @@ export function DetailPage() {
       const res = await apiRequest<WorkTranslateFilesResponse>(`/api/v1/works/${idNum}/translate-files`, {
         method: 'POST',
         headers: adminHeaders,
-        body: {},
+        body: { lang: s.trLang },
       });
       const text =
         res.total === 0
-          ? res.message || '번역할 파일명이 없습니다.'
-          : res.message ||
-            `파일명 ${res.translated}개 번역·적용 (건너뜀 ${res.skipped}, 실패 ${res.failed}${res.remaining ? `, 남은 ${res.remaining}` : ''})`;
+          ? res.lang === 'ko' || !res.lang
+            ? res.message || t('번역할 파일명이 없습니다.')
+            : t('번역할 파일명이 없습니다.')
+          : res.message
+            ? res.message
+            : t('파일명 {n}개 번역·적용 (건너뜀 {skipped}, 실패 {failed}{remaining})', {
+                n: res.translated,
+                skipped: res.skipped,
+                failed: res.failed,
+                remaining: res.remaining ? `, ${t('남은 {n}', { n: res.remaining })}` : '',
+              });
       setFileTransMsg({ ok: res.translated > 0 || res.total === 0, text });
       if (res.translated > 0) detail.reload();
     } catch (err) {
-      setFileTransMsg({ ok: false, text: (err as Error).message || '파일명 번역에 실패했습니다.' });
+      setFileTransMsg({ ok: false, text: (err as Error).message || t('파일명 번역에 실패했습니다.') });
     } finally {
       setFileTransBusy(false);
     }
@@ -94,16 +107,20 @@ export function DetailPage() {
         headers: adminHeaders,
       });
       if (res.fetch_status === 'ok') {
-        setRefetchMsg({ ok: true, text: 'DLsite 메타·자산을 다시 수집했습니다.' });
+        setRefetchMsg({ ok: true, text: t('DLsite 메타·자산을 다시 수집했습니다.') });
       } else {
         setRefetchMsg({
           ok: false,
-          text: `재수집 결과: ${res.fetch_status}${res.http_status ? ` (HTTP ${res.http_status})` : ''}${res.message ? ` — ${res.message}` : ''}`,
+          text: t('재수집 결과: {status}{http}{msg}', {
+            status: res.fetch_status,
+            http: res.http_status ? ` (HTTP ${res.http_status})` : '',
+            msg: res.message ? ` — ${res.message}` : '',
+          }),
         });
       }
       detail.reload();
     } catch (err) {
-      setRefetchMsg({ ok: false, text: (err as Error).message || '재수집에 실패했습니다.' });
+      setRefetchMsg({ ok: false, text: (err as Error).message || t('재수집에 실패했습니다.') });
     } finally {
       setRefetchBusy(false);
     }
@@ -120,7 +137,7 @@ export function DetailPage() {
         const key = `asset:${a.id}`;
         return {
           url: a.url,
-          label: a.asset_kind === 'cover' ? '커버' : '샘플',
+          label: a.asset_kind === 'cover' ? t('커버') : t('샘플'),
           width: a.width,
           height: a.height,
           blur: isBlurred(work.age_rating, key, s),
@@ -132,7 +149,7 @@ export function DetailPage() {
   if (detail.loading && !work) {
     return (
       <div className="page">
-        <Loading label="작품 정보를 불러오는 중…" />
+        <Loading label={t('작품 정보를 불러오는 중…')} />
       </div>
     );
   }
@@ -141,10 +158,10 @@ export function DetailPage() {
       <div className="page">
         <p>
           <Link to="/" className="btn btn-ghost">
-            ← 목록으로
+            ← {t('목록으로')}
           </Link>
         </p>
-        <ErrorBox error={detail.error || new Error('작품을 찾을 수 없습니다.')} onRetry={detail.reload} />
+        <ErrorBox error={detail.error || new Error(t('작품을 찾을 수 없습니다.'))} onRetry={detail.reload} />
       </div>
     );
   }
@@ -168,9 +185,9 @@ export function DetailPage() {
 
   const primaryTitle = displayTitle(work, s.titleMode);
   const titleVariants: { mode: TitleMode; label: string; value: string }[] = [
-    { mode: 'folder', label: '폴더명', value: work.folder_name || '' },
-    { mode: 'dlsite', label: 'DLsite 원제', value: work.title },
-    { mode: 'ko', label: '한국어 제목', value: work.title_ko ? displayTitle(work, 'ko') : '' },
+    { mode: 'folder', label: t('폴더명'), value: work.folder_name || '' },
+    { mode: 'dlsite', label: t('DLsite 원제'), value: work.title },
+    { mode: 'ko', label: t('번역 제목'), value: work.title_ko ? displayTitle(work, 'ko') : '' },
   ];
   const altTitles = titleVariants.filter((v) => v.value !== '' && v.value !== primaryTitle);
 
@@ -184,7 +201,7 @@ export function DetailPage() {
     <div className="page detail-page">
       <div className="detail-nav">
         <Link to="/" className="btn btn-ghost">
-          ← 목록으로
+          ← {t('목록으로')}
         </Link>
       </div>
 
@@ -195,7 +212,7 @@ export function DetailPage() {
               type="button"
               className="cover-button"
               onClick={() => openLightboxForAsset(coverAsset.id)}
-              aria-label="커버 크게 보기"
+              aria-label={t('커버 크게 보기')}
             >
               <img src={coverAsset.url} alt={work.title} className={coverBlurred ? 'blurred-img' : ''} />
             </button>
@@ -204,7 +221,7 @@ export function DetailPage() {
           )}
           {coverBlurred && coverAsset && (
             <button type="button" className="blur-overlay" onClick={() => s.reveal(coverKey)}>
-              R18 · 클릭하여 표시
+              {t('R18 · 클릭하여 표시')}
             </button>
           )}
         </div>
@@ -219,14 +236,16 @@ export function DetailPage() {
           {work.title_kana && s.titleMode === 'dlsite' && <p className="muted">{work.title_kana}</p>}
           <p className="detail-badges">
             <span className="pill">{work.work_code}</span>
-            <span className={`badge badge-type type-${work.primary_type}`}>{TYPE_LABELS[work.primary_type] || work.primary_type}</span>
-            <span className={`badge badge-age age-${work.age_rating}`}>{AGE_LABELS[work.age_rating] || work.age_rating}</span>
+            <span className={`badge badge-type type-${work.primary_type}`}>
+              {t(TYPE_LABELS[work.primary_type] || work.primary_type)}
+            </span>
+            <span className={`badge badge-age age-${work.age_rating}`}>{t(AGE_LABELS[work.age_rating] || work.age_rating)}</span>
             {work.release_date && <span className="pill">{work.release_date}</span>}
           </p>
           <dl className="detail-meta">
             {work.circle && (
               <>
-                <dt>서클</dt>
+                <dt>{t('서클')}</dt>
                 <dd>
                   <Link to={`/?circle_id=${work.circle.id}`} state={{ circleName: work.circle.name }}>
                     {work.circle.name}
@@ -236,7 +255,7 @@ export function DetailPage() {
             )}
             {work.series && (
               <>
-                <dt>시리즈</dt>
+                <dt>{t('시리즈')}</dt>
                 <dd title={work.series.name_ko ? work.series.name : undefined}>
                   {work.series.name_ko || work.series.name}
                 </dd>
@@ -244,8 +263,8 @@ export function DetailPage() {
             )}
             {work.meta_status !== 'ok' && (
               <>
-                <dt>메타</dt>
-                <dd className="muted">DLsite 메타 없음 ({work.meta_status})</dd>
+                <dt>{t('메타')}</dt>
+                <dd className="muted">{t('DLsite 메타 없음 ({status})', { status: work.meta_status })}</dd>
               </>
             )}
           </dl>
@@ -256,22 +275,24 @@ export function DetailPage() {
               className="btn btn-ghost"
               onClick={() => void refetchMeta()}
               disabled={refetchBusy || tokenMissing}
-              title="DLsite 에서 이 작품의 메타데이터와 자산을 다시 수집합니다(요청 간 1.2초 규칙 적용)."
+              title={t('DLsite 에서 이 작품의 메타데이터와 자산을 다시 수집합니다(요청 간 1.2초 규칙 적용).')}
             >
-              {refetchBusy ? '재수집 중…' : 'DLsite 메타 재수집'}
+              {refetchBusy ? t('재수집 중…') : t('DLsite 메타 재수집')}
             </button>
             <button
               type="button"
               className="btn btn-ghost"
               onClick={() => void translateFiles()}
               disabled={fileTransBusy || tokenMissing}
-              title="이 작품 파일명 중 일본어가 포함된 파일명을 OpenCode 로 번역해 화면에 한국어로 표시합니다. 원본 파일명·다운로드 이름은 그대로이며, 이미 번역된 파일명은 건너뜁니다."
+              title={t(
+                '이 작품 파일명 중 일본어가 포함된 파일명을 OpenCode 로 번역해 화면에 번역 언어로 표시합니다. 원본 파일명·다운로드 이름은 그대로이며, 이미 번역된 파일명은 건너뜁니다.',
+              )}
             >
-              {fileTransBusy ? '파일명 번역 중…' : '파일명 번역'}
+              {fileTransBusy ? t('파일명 번역 중…') : t('파일명 번역')}
             </button>
             {tokenMissing && (
               <span className="muted detail-refetch-msg">
-                관리자 토큰이 필요합니다. <Link to="/admin">관리</Link> 페이지에서 입력하세요.
+                {t('관리자 토큰이 필요합니다.')} <Link to="/admin">{t('관리')}</Link> {t('페이지에서 입력하세요.')}
               </span>
             )}
             {refetchMsg && (
@@ -290,14 +311,20 @@ export function DetailPage() {
 
           {work.tags.length > 0 && (
             <div className="detail-tags">
-              {work.tags.map((t) => (
+              {work.tags.map((tag) => (
                 <Link
-                  key={t.id}
-                  to={`/?tags_all=${t.id}`}
-                  className={t.source === 'user' ? 'tag-link tag-user' : 'tag-link'}
-                  title={t.name_ko ? `원문: ${t.name}` : t.source === 'user' ? '사용자 태그로 검색' : 'DLsite 태그로 검색'}
+                  key={tag.id}
+                  to={`/?tags_all=${tag.id}`}
+                  className={tag.source === 'user' ? 'tag-link tag-user' : 'tag-link'}
+                  title={
+                    tag.name_ko
+                      ? t('원문: {name}', { name: tag.name })
+                      : tag.source === 'user'
+                        ? t('사용자 태그로 검색')
+                        : t('DLsite 태그로 검색')
+                  }
                 >
-                  {t.name_ko || t.name}
+                  {tag.name_ko || tag.name}
                 </Link>
               ))}
             </div>
@@ -307,7 +334,7 @@ export function DetailPage() {
             <div className="detail-people">
               {[...peopleByRole.entries()].map(([role, people]) => (
                 <p key={role}>
-                  <span className="role-label">{ROLE_LABELS[role] || role}</span>
+                  <span className="role-label">{t(ROLE_LABELS[role] || role)}</span>
                   {people.map((p, i) => (
                     <span key={p.id}>
                       {i > 0 ? ', ' : ''}
@@ -323,19 +350,19 @@ export function DetailPage() {
 
       {samples.length > 0 && (
         <section className="panel">
-          <h2>샘플 이미지</h2>
+          <h2>{t('샘플 이미지')}</h2>
           <div className="sample-grid">
             {samples.map((a: Asset) => {
               const key = `asset:${a.id}`;
               const blurred = isBlurred(work.age_rating, key, s);
               return (
                 <div key={a.id} className={`sample-item ${blurred ? 'is-blurred' : ''}`}>
-                  <button type="button" onClick={() => openLightboxForAsset(a.id)} aria-label="샘플 크게 보기">
-                    <img src={a.url} alt="샘플" loading="lazy" className={blurred ? 'blurred-img' : ''} />
+                  <button type="button" onClick={() => openLightboxForAsset(a.id)} aria-label={t('샘플 크게 보기')}>
+                    <img src={a.url} alt={t('샘플')} loading="lazy" className={blurred ? 'blurred-img' : ''} />
                   </button>
                   {blurred && (
                     <button type="button" className="blur-overlay" onClick={() => s.reveal(key)}>
-                      R18 · 클릭하여 표시
+                      {t('R18 · 클릭하여 표시')}
                     </button>
                   )}
                 </div>
@@ -348,9 +375,9 @@ export function DetailPage() {
       <StateEditor work={work} onUpdated={(d) => detail.setData(d)} />
 
       <section className="panel">
-        <h2>파일</h2>
+        <h2>{t('파일')}</h2>
         {kinds.length === 0 ? (
-          <p className="muted">파일이 없습니다.</p>
+          <p className="muted">{t('파일이 없습니다.')}</p>
         ) : (
           <>
             <div className="tabs" role="tablist">
@@ -363,7 +390,7 @@ export function DetailPage() {
                   className={k === currentKind ? 'tab active' : 'tab'}
                   onClick={() => setActiveTab(k)}
                 >
-                  {TYPE_LABELS[k] || k} <span className="tab-count">{(work.media_files[k] || []).length}</span>
+                  {t(TYPE_LABELS[k] || k)} <span className="tab-count">{(work.media_files[k] || []).length}</span>
                 </button>
               ))}
             </div>
@@ -408,6 +435,7 @@ export function DetailPage() {
 }
 
 function FileList({ files, kind }: { files: MediaFile[]; kind: string }) {
+  const t = useT();
   const openable = kind === 'document' || kind === 'subtitle';
   return (
     <ul className="file-list">
@@ -419,8 +447,8 @@ function FileList({ files, kind }: { files: MediaFile[]; kind: string }) {
             </span>
             <span className="muted">
               {formatBytes(f.size_bytes)}
-              {f.duration_sec ? ` · ${Math.round(f.duration_sec)}초` : ''}
-              {f.is_missing ? ' · 파일 없음' : ''}
+              {f.duration_sec ? ` · ${t('{n}초', { n: Math.round(f.duration_sec) })}` : ''}
+              {f.is_missing ? ` · ${t('파일 없음')}` : ''}
             </span>
           </div>
           <div className="file-actions">
@@ -431,11 +459,11 @@ function FileList({ files, kind }: { files: MediaFile[]; kind: string }) {
                 target="_blank"
                 rel="noreferrer"
               >
-                새 탭에서 열기
+                {t('새 탭에서 열기')}
               </a>
             )}
             <a className="btn" href={f.download_url} download>
-              다운로드
+              {t('다운로드')}
             </a>
           </div>
         </li>

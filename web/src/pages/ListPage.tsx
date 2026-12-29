@@ -6,6 +6,7 @@ import {
   apiRequest,
   PRIMARY_TYPES,
   qs,
+  ROLE_LABELS,
   SORT_KEYS,
   SORT_LABELS,
   TYPE_LABELS,
@@ -16,6 +17,7 @@ import {
   type WorkListResponse,
 } from '../api';
 import { useAsync } from '../hooks';
+import { useT } from '../i18n';
 import { displayFileName, displayTitle, isBlurred, tagNameCacheLoad, tagNameCacheSave, useSettings } from '../settings';
 import { CirclePicker, TagMultiPicker, type SelectedTag } from '../components/FacetPickers';
 import { WorkCard } from '../components/WorkCard';
@@ -58,6 +60,7 @@ export function ListPage() {
 
   const location = useLocation();
   const settings = useSettings();
+  const t = useT();
   const [qInput, setQInput] = useState(qParam);
   // 태그·서클 필터 편집 영역 펼침 상태(적용된 규칙은 검색칸 아래 요약 칩으로 항상 표시)
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -92,6 +95,11 @@ export function ListPage() {
     return ids.join(',');
   }, [tagsAll, tagsAny, tagsNot]);
 
+  // 번역 언어가 바뀌면 태그 이름 캐시를 비우고 새 언어로 다시 조회한다.
+  useEffect(() => {
+    attemptedTagIdsRef.current.clear();
+  }, [settings.trLang]);
+
   // 태그 이름 조회: 선택된 ID 는 로컬 캐시 값 대신 서버 명칭(/api/v1/tags?ids=...)을 한 번만 요청해 우선 사용(캐시가 오래됐을 수 있음)
   useEffect(() => {
     const ids = tagIdsKey ? tagIdsKey.split(',').map(Number) : [];
@@ -118,7 +126,7 @@ export function ListPage() {
     return () => {
       cancelled = true;
     };
-  }, [tagIdsKey]);
+  }, [tagIdsKey, settings.trLang]);
 
   // 상세 페이지에서 넘어온 서클 이름을 캐시에 저장
   useEffect(() => {
@@ -208,12 +216,12 @@ export function ListPage() {
         })}`,
         { signal },
       ),
-    [qParam, searchParams],
+    [qParam, searchParams, settings.trLang],
   );
 
   const cont = useAsync<{ items: ContinueItem[]; total: number }>(
     (signal) => apiRequest<{ items: ContinueItem[]; total: number }>(`/api/v1/continue${qs({ limit: 20 })}`, { signal }),
-    [],
+    [settings.trLang],
   );
 
   const setTags = (param: 'tags_all' | 'tags_any' | 'tags_not', next: SelectedTag[]) => {
@@ -244,7 +252,7 @@ export function ListPage() {
   };
 
   const totalPages = list.data ? Math.max(1, Math.ceil(list.data.total / list.data.limit)) : 1;
-  const circleName = circleId ? circleNames[String(circleId)] || locationCircleName || `서클 #${circleId}` : null;
+  const circleName = circleId ? circleNames[String(circleId)] || locationCircleName || t('서클 #{id}', { id: circleId }) : null;
   // 칩 표시용: 방금 조회한 이름 → localStorage 캐시 → 기존 값(placeholder) 순
   const tagNameCache = tagNameCacheLoad();
   const resolveTagNames = (items: SelectedTag[]): SelectedTag[] =>
@@ -260,7 +268,7 @@ export function ListPage() {
     const shown = qParam.length > 40 ? `${qParam.slice(0, 40)}…` : qParam;
     filterRules.push({
       key: 'q',
-      label: `검색어: ${shown}`,
+      label: t('검색어: {q}', { q: shown }),
       onRemove: () => {
         lastPushedQRef.current = '';
         setQInput('');
@@ -269,47 +277,53 @@ export function ListPage() {
     });
   }
   if (type) {
-    filterRules.push({ key: 'type', label: `유형: ${TYPE_LABELS[type] || type}`, onRemove: () => updateParams({ type: null }) });
+    filterRules.push({
+      key: 'type',
+      label: t('유형: {v}', { v: t(TYPE_LABELS[type] || type) }),
+      onRemove: () => updateParams({ type: null }),
+    });
   }
   if (ageRating) {
     filterRules.push({
       key: 'age',
-      label: `연령: ${AGE_LABELS[ageRating] || ageRating}`,
+      label: t('연령: {v}', { v: t(AGE_LABELS[ageRating] || ageRating) }),
       onRemove: () => updateParams({ age_rating: null }),
     });
   }
-  for (const t of tagsAllView) {
+  for (const tag of tagsAllView) {
     filterRules.push({
-      key: `tags_all:${t.id}`,
-      label: `태그 AND: ${t.name}`,
-      onRemove: () => setTags('tags_all', tagsAllView.filter((x) => x.id !== t.id)),
+      key: `tags_all:${tag.id}`,
+      label: t('태그 AND: {name}', { name: tag.name }),
+      onRemove: () => setTags('tags_all', tagsAllView.filter((x) => x.id !== tag.id)),
     });
   }
-  for (const t of tagsAnyView) {
+  for (const tag of tagsAnyView) {
     filterRules.push({
-      key: `tags_any:${t.id}`,
-      label: `태그 OR: ${t.name}`,
-      onRemove: () => setTags('tags_any', tagsAnyView.filter((x) => x.id !== t.id)),
+      key: `tags_any:${tag.id}`,
+      label: t('태그 OR: {name}', { name: tag.name }),
+      onRemove: () => setTags('tags_any', tagsAnyView.filter((x) => x.id !== tag.id)),
     });
   }
-  for (const t of tagsNotView) {
+  for (const tag of tagsNotView) {
     filterRules.push({
-      key: `tags_not:${t.id}`,
-      label: `태그 NOT: ${t.name}`,
-      onRemove: () => setTags('tags_not', tagsNotView.filter((x) => x.id !== t.id)),
+      key: `tags_not:${tag.id}`,
+      label: t('태그 NOT: {name}', { name: tag.name }),
+      onRemove: () => setTags('tags_not', tagsNotView.filter((x) => x.id !== tag.id)),
     });
   }
   if (circleId) {
     filterRules.push({
       key: 'circle',
-      label: `서클: ${circleName || `#${circleId}`}`,
+      label: t('서클: {name}', { name: circleName || `#${circleId}` }),
       onRemove: () => updateParams({ circle_id: null }),
     });
   }
   if (personId) {
     filterRules.push({
       key: 'person',
-      label: `인물: ${personNames[String(personId)] || `#${personId}`}${roleParam ? ` (${roleParam})` : ''}`,
+      label: t('인물: {name}', {
+        name: `${personNames[String(personId)] || `#${personId}`}${roleParam ? ` (${t(ROLE_LABELS[roleParam] || roleParam)})` : ''}`,
+      }),
       onRemove: () => updateParams({ person_id: null, role: null }),
     });
   }
@@ -317,8 +331,8 @@ export function ListPage() {
   return (
     <div className="page">
       {cont.data && cont.data.items.length > 0 && (
-        <section className="continue-row" aria-label="이어보기">
-          <h2 className="section-title">이어보기</h2>
+        <section className="continue-row" aria-label={t('이어보기')}>
+          <h2 className="section-title">{t('이어보기')}</h2>
           <div className="continue-scroll">
             {cont.data.items.map((it) => {
               const src = it.work.thumb_url || it.work.cover_url;
@@ -350,20 +364,20 @@ export function ListPage() {
                           }
                         }}
                       >
-                        R18 · 표시
+                        {t('R18 · 표시')}
                       </span>
                     )}
                   </div>
                   <div className="continue-body">
                     <strong className="continue-title">{displayTitle(it.work, settings.titleMode)}</strong>
                     <span className="muted">
-                      {TYPE_LABELS[it.file.media_kind] || it.file.media_kind} ·{' '}
+                      {t(TYPE_LABELS[it.file.media_kind] || it.file.media_kind)} ·{' '}
                       <span title={it.file.file_name_ko ? it.file.file_name : undefined}>{displayFileName(it.file)}</span>
                     </span>
                     {it.file.media_kind === 'image' ? (
-                      <span className="muted">페이지 {(it.progress.page_index ?? 0) + 1}</span>
+                      <span className="muted">{t('페이지 {n}', { n: (it.progress.page_index ?? 0) + 1 })}</span>
                     ) : (
-                      <span className="muted">위치 {Math.floor(it.progress.position_sec)}초</span>
+                      <span className="muted">{t('위치 {n}초', { n: Math.floor(it.progress.position_sec) })}</span>
                     )}
                   </div>
                 </Link>
@@ -373,12 +387,12 @@ export function ListPage() {
         </section>
       )}
 
-      <section className="filter-panel" aria-label="검색과 필터">
+      <section className="filter-panel" aria-label={t('검색과 필터')}>
         <div className="filter-row">
           <input
             type="search"
             className="input search-input"
-            placeholder="제목·폴더명·한국어 제목·코드·서클·태그·성우 검색"
+            placeholder={t('제목·폴더명·번역 제목·코드·서클·태그·성우 검색')}
             value={qInput}
             onChange={(e) => setQInput(e.target.value)}
             onKeyDown={(e) => {
@@ -388,42 +402,42 @@ export function ListPage() {
                 updateParams({ q: next === '' ? null : next });
               }
             }}
-            aria-label="키워드 검색"
+            aria-label={t('키워드 검색')}
           />
-          <select className="input" value={type} aria-label="대표 유형" onChange={(e) => updateParams({ type: e.target.value || null })}>
-            <option value="">전체 유형</option>
-            {PRIMARY_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {TYPE_LABELS[t]}
+          <select className="input" value={type} aria-label={t('대표 유형')} onChange={(e) => updateParams({ type: e.target.value || null })}>
+            <option value="">{t('전체 유형')}</option>
+            {PRIMARY_TYPES.map((pk) => (
+              <option key={pk} value={pk}>
+                {t(TYPE_LABELS[pk])}
               </option>
             ))}
           </select>
-          <select className="input" value={ageRating} aria-label="연령 등급" onChange={(e) => updateParams({ age_rating: e.target.value || null })}>
-            <option value="">전체 연령</option>
+          <select className="input" value={ageRating} aria-label={t('연령 등급')} onChange={(e) => updateParams({ age_rating: e.target.value || null })}>
+            <option value="">{t('전체 연령')}</option>
             {AGE_RATINGS.map((a) => (
               <option key={a} value={a}>
-                {AGE_LABELS[a]}
+                {t(AGE_LABELS[a])}
               </option>
             ))}
           </select>
-          <select className="input" value={sort} aria-label="정렬" onChange={(e) => updateParams({ sort: e.target.value === 'added_desc' ? null : e.target.value })}>
+          <select className="input" value={sort} aria-label={t('정렬')} onChange={(e) => updateParams({ sort: e.target.value === 'added_desc' ? null : e.target.value })}>
             {SORT_KEYS.map((s) => (
               <option key={s} value={s}>
-                {SORT_LABELS[s]}
+                {t(SORT_LABELS[s])}
               </option>
             ))}
           </select>
         </div>
 
         {filterRules.length > 0 && (
-          <div className="filter-rules" aria-label="적용된 필터 규칙">
-            <span className="filter-rules-label">적용된 필터</span>
+          <div className="filter-rules" aria-label={t('적용된 필터 규칙')}>
+            <span className="filter-rules-label">{t('적용된 필터')}</span>
             {filterRules.map((rule) => (
               <button
                 key={rule.key}
                 type="button"
                 className="chip chip-active"
-                title="클릭하여 이 필터 해제"
+                title={t('클릭하여 이 필터 해제')}
                 onClick={rule.onRemove}
               >
                 {rule.label} <span aria-hidden="true">×</span>
@@ -438,14 +452,15 @@ export function ListPage() {
           onToggle={(e) => setFiltersOpen(e.currentTarget.open)}
         >
           <summary>
-            태그 · 서클 필터 편집{tagFilterCount > 0 ? ` (${tagFilterCount})` : ''}
+            {t('태그 · 서클 필터 편집')}
+            {tagFilterCount > 0 ? ` (${tagFilterCount})` : ''}
           </summary>
           <div className="filter-grid">
-            <TagMultiPicker label="태그 AND" hint="모두 포함" selected={tagsAllView} onChange={(next) => setTags('tags_all', next)} />
-            <TagMultiPicker label="태그 OR" hint="하나라도 포함" selected={tagsAnyView} onChange={(next) => setTags('tags_any', next)} />
-            <TagMultiPicker label="태그 NOT" hint="제외" selected={tagsNotView} onChange={(next) => setTags('tags_not', next)} />
+            <TagMultiPicker label={t('태그 AND')} hint={t('모두 포함')} selected={tagsAllView} onChange={(next) => setTags('tags_all', next)} />
+            <TagMultiPicker label={t('태그 OR')} hint={t('하나라도 포함')} selected={tagsAnyView} onChange={(next) => setTags('tags_any', next)} />
+            <TagMultiPicker label={t('태그 NOT')} hint={t('제외')} selected={tagsNotView} onChange={(next) => setTags('tags_not', next)} />
             <CirclePicker
-              selected={circleId ? { id: circleId, name: circleName || `서클 #${circleId}` } : null}
+              selected={circleId ? { id: circleId, name: circleName || t('서클 #{id}', { id: circleId }) } : null}
               onChange={(next) => {
                 if (next) setCircleNames((prev) => ({ ...prev, [String(next.id)]: next.name }));
                 updateParams({ circle_id: next ? String(next.id) : null });
@@ -456,11 +471,11 @@ export function ListPage() {
 
         <div className="filter-foot">
           <span className="muted">
-            {list.data ? `총 ${list.data.total.toLocaleString()}개` : list.loading ? '검색 중…' : ''}
+            {list.data ? t('총 {n}개', { n: list.data.total.toLocaleString() }) : list.loading ? t('검색 중…') : ''}
           </span>
           {hasFilters && (
             <button type="button" className="btn btn-ghost" onClick={resetFilters}>
-              필터 초기화
+              {t('필터 초기화')}
             </button>
           )}
         </div>
@@ -473,12 +488,12 @@ export function ListPage() {
           action={
             hasFilters ? (
               <button type="button" className="btn" onClick={resetFilters}>
-                필터 초기화
+                {t('필터 초기화')}
               </button>
             ) : undefined
           }
         >
-          조건에 맞는 작품이 없습니다.
+          {t('조건에 맞는 작품이 없습니다.')}
         </EmptyBox>
       )}
       {list.data && !list.error && list.data.items.length > 0 && (
@@ -488,9 +503,9 @@ export function ListPage() {
               <WorkCard key={w.id} work={w} />
             ))}
           </div>
-          <nav className="pagination" aria-label="페이지">
+          <nav className="pagination" aria-label={t('페이지')}>
             <button type="button" className="btn" disabled={page <= 1} onClick={() => updateParams({ page: page - 1 > 1 ? String(page - 1) : null }, false)}>
-              ‹ 이전
+              ‹ {t('이전')}
             </button>
             <span className="page-info">
               {page} / {totalPages}
@@ -501,7 +516,7 @@ export function ListPage() {
               disabled={page >= totalPages}
               onClick={() => updateParams({ page: String(page + 1) }, false)}
             >
-              다음 ›
+              {t('다음')} ›
             </button>
           </nav>
         </>

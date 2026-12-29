@@ -20,6 +20,7 @@ import {
   selectFileTargets,
   validateFileNameTranslation,
 } from './file-translations.js';
+import { DEFAULT_LANG, LANG_LABELS } from '../lang.js';
 
 // AI 번역 대상 유형: 제목·태그·시리즈 + 파일명(내보내기/가져오기 대상이 아닌 AI 전용)
 export const AI_TRANSLATION_TYPES = [...TRANSLATION_TYPES, 'files'];
@@ -268,14 +269,21 @@ export function clearOpenCodeInfoCache() {
 
 // ---------- 프롬프트·응답 파싱 ----------
 
-export function buildTranslationPrompt(type, items) {
+export function buildTranslationPrompt(type, items, lang = DEFAULT_LANG) {
+  const target = LANG_LABELS[lang] || LANG_LABELS.ko;
+  const isJa = lang === 'ja';
   return [
-    '당신은 DLsite 성인작 라이브러리의 일본어→한국어 번역가입니다.',
-    `아래 JSON 배열의 각 항목(text)은 ${TYPE_LABELS[type]}입니다. 각각을 자연스럽고 간결한 한국어로 번역하세요.`,
+    isJa
+      ? '당신은 DLsite 성인작 라이브러리의 일본어 표시명 편집자입니다.'
+      : `당신은 DLsite 성인작 라이브러리의 일본어→${target} 번역가입니다.`,
+    isJa
+      ? `아래 JSON 배열의 각 항목(text)은 ${TYPE_LABELS[type]}입니다. 각각을 자연스러운 일본어 표시명으로 다듬으세요(바꿀 필요가 없으면 원문 그대로).`
+      : `아래 JSON 배열의 각 항목(text)은 ${TYPE_LABELS[type]}입니다. 각각을 자연스럽고 간결한 ${target}로 번역하세요.`,
     `유형 안내: ${TYPE_HINTS[type]}`,
     '규칙:',
     '- 원문에 없는 내용을 지어내지 말고, 의미를 왜곡하지 마세요.',
     '- 성인 콘텐츠 표현은 과도하게 순화하지 말고 자연스럽게 옮기세요.',
+    ...(isJa ? ['- 모든 결과(ko 값)는 자연스러운 일본어로 작성하세요.'] : [`- 모든 번역(ko 값)은 ${target}로 작성하세요.`]),
     ...(type === 'files'
       ? [
           '- 파일명 규칙: 확장자는 원문 그대로 유지하고, 앞의 번호·접두사(예: z09_00_, 01_, [RJ01234567])는 바꾸지 마세요.',
@@ -284,7 +292,7 @@ export function buildTranslationPrompt(type, items) {
         ]
       : []),
     '- 번역이 필요 없거나 의미를 알 수 없으면 원문을 그대로 넣으세요.',
-    '- 출력은 설명·마크다운 코드펜스 없이 JSON 객체 하나만: {"translations":[{"id":<id>,"ko":"<한국어 번역>"}]}',
+    `- 출력은 설명·마크다운 코드펜스 없이 JSON 객체 하나만: {"translations":[{"id":<id>,"ko":"<번역문>"}]}`,
     '- 입력의 모든 id 를 빠짐없이 한 번씩, 같은 개수로 반환하세요. 각 ko 는 줄바꿈 없는 한 줄 문자열이어야 합니다.',
     '입력:',
     JSON.stringify(items.map((it) => ({ id: it.id, text: it.text }))),
@@ -341,7 +349,7 @@ function buildAiMarkdown(type, pairs) {
 // ---------- 대상 선택 ----------
 
 // limit: 숫자(유형당 최대 건수) 또는 null/undefined(전체 — 제한 없음, SQLite LIMIT -1)
-function selectTargets(db, { types, scope, limit, fileKinds = DEFAULT_FILE_TRANSLATION_KINDS }) {
+function selectTargets(db, { types, scope, limit, fileKinds = DEFAULT_FILE_TRANSLATION_KINDS, lang = DEFAULT_LANG }) {
   const lim = limit === null || limit === undefined ? -1 : limit;
   const groups = [];
   for (const type of TRANSLATION_TYPES) {
@@ -356,12 +364,12 @@ function selectTargets(db, { types, scope, limit, fileKinds = DEFAULT_FILE_TRANS
         .prepare(
           `SELECT w.id AS id, w.work_code AS code, w.title AS text
              FROM works w
-             LEFT JOIN work_title_translations tt ON tt.work_id = w.id
+             LEFT JOIN work_title_translations tt ON tt.work_id = w.id AND tt.lang = ?
             WHERE w.is_missing = 0 AND ${cond}
             ORDER BY w.id
             LIMIT ?`,
         )
-        .all(lim);
+        .all(lang, lim);
     } else if (type === 'tags') {
       const cond =
         scope === 'changed'
@@ -371,12 +379,12 @@ function selectTargets(db, { types, scope, limit, fileKinds = DEFAULT_FILE_TRANS
         .prepare(
           `SELECT t.id AS id, t.name AS text
              FROM tags t
-             LEFT JOIN tag_translations tg ON tg.tag_id = t.id
+             LEFT JOIN tag_translations tg ON tg.tag_id = t.id AND tg.lang = ?
             WHERE ${cond}
             ORDER BY t.id
             LIMIT ?`,
         )
-        .all(lim);
+        .all(lang, lim);
     } else {
       const cond =
         scope === 'changed'
@@ -386,12 +394,12 @@ function selectTargets(db, { types, scope, limit, fileKinds = DEFAULT_FILE_TRANS
         .prepare(
           `SELECT s.id AS id, s.name AS text
              FROM series s
-             LEFT JOIN series_translations st ON st.series_id = s.id
+             LEFT JOIN series_translations st ON st.series_id = s.id AND st.lang = ?
             WHERE ${cond}
             ORDER BY s.id
             LIMIT ?`,
         )
-        .all(lim);
+        .all(lang, lim);
     }
     const items = rows.map((r) => ({
       id: Number(r.id),
@@ -402,7 +410,7 @@ function selectTargets(db, { types, scope, limit, fileKinds = DEFAULT_FILE_TRANS
     if (items.length > 0) groups.push({ type, items });
   }
   if (types.includes('files')) {
-    const items = selectFileTargets(db, { scope, limit: lim, kinds: fileKinds });
+    const items = selectFileTargets(db, { scope, limit: lim, kinds: fileKinds, lang });
     if (items.length > 0) groups.push({ type: 'files', items });
   }
   return groups;
@@ -437,6 +445,7 @@ export function jobSummary(job) {
     scope: job.scope,
     limit: job.limit,
     all: job.all === true,
+    lang: job.lang || DEFAULT_LANG,
     file_kinds: Array.isArray(job.file_kinds) ? [...job.file_kinds] : null,
     total_items: job.total_items,
     done_items: job.done_items,
@@ -651,7 +660,7 @@ async function runJob(job, db, config, { bin, modelRef, batchSize }) {
         let lastErr = null;
         for (let attempt = 1; attempt <= 2; attempt += 1) {
           try {
-            const prompt = buildTranslationPrompt(group.type, chunk);
+            const prompt = buildTranslationPrompt(group.type, chunk, job.lang);
             const text = await callGenerate(bin, modelRef, prompt, signal);
             parsed = parseTranslationsText(text);
             if (!chunk.some((it) => parsed.has(it.id))) {
@@ -721,7 +730,7 @@ async function runJob(job, db, config, { bin, modelRef, batchSize }) {
 
         if (group.type === 'files') {
           if (acceptedFiles.length > 0) {
-            const res = applyFileTranslationBatch(db, acceptedFiles, { backupDir, now: new Date() });
+            const res = applyFileTranslationBatch(db, acceptedFiles, { backupDir, now: new Date(), lang: job.lang });
             job.applied += res.applied;
             if (res.backupFile) {
               job.backup_files.push(path.basename(res.backupFile));
@@ -740,6 +749,7 @@ async function runJob(job, db, config, { bin, modelRef, batchSize }) {
           const md = buildAiMarkdown(group.type, accepted);
           const plan = planTranslationImport(db, [{ name: `${job.id}.md`, text: md }], {
             overwrite: job.scope === 'changed',
+            lang: job.lang,
           });
           const res = applyTranslationImport(db, plan, { backupDir, now: new Date() });
           job.applied += res.applied;
@@ -812,8 +822,9 @@ export async function startAiTranslationJob(db, config, opts, { now = new Date()
   }
 
   const all = opts.all === true;
+  const lang = opts.lang || DEFAULT_LANG;
   const fileKinds = Array.isArray(opts.fileKinds) && opts.fileKinds.length > 0 ? [...opts.fileKinds] : [...DEFAULT_FILE_TRANSLATION_KINDS];
-  const groups = selectTargets(db, { types: opts.types, scope: opts.scope, limit: all ? null : opts.limit, fileKinds });
+  const groups = selectTargets(db, { types: opts.types, scope: opts.scope, limit: all ? null : opts.limit, fileKinds, lang });
   const totalItems = groups.reduce((sum, g) => sum + g.items.length, 0);
   if (totalItems === 0) {
     throw validationError(
@@ -835,6 +846,7 @@ export async function startAiTranslationJob(db, config, opts, { now = new Date()
     scope: opts.scope,
     limit: opts.limit,
     all,
+    lang,
     file_kinds: opts.types.includes('files') ? fileKinds : null,
     groups,
     total_items: totalItems,
@@ -874,7 +886,7 @@ const MAX_WORK_FILE_TARGETS = 100;
 // 한 번에 최대 100개(초과분은 remaining 으로 알려 다시 누르게 함). 전역 AI 번역 작업과 동시에 실행하지 않는다.
 // 반환: { work_id, work_code, total, candidates_total, translated, skipped, failed, remaining,
 //         applied_items, skipped_items, failed_items, skipped_by_reason, failed_by_reason, backup_dir, backup_files, message }
-export async function translateWorkFiles(db, config, workId, { model = '' } = {}) {
+export async function translateWorkFiles(db, config, workId, { model = '', lang = DEFAULT_LANG } = {}) {
   if (workFileTranslationBusy) throw conflict('다른 작품의 파일명 번역이 이미 실행 중입니다.');
   const work = db.prepare('SELECT id, work_code, title FROM works WHERE id = ?').get(workId);
   if (!work) throw notFound('작품을 찾을 수 없습니다.');
@@ -906,11 +918,13 @@ export async function translateWorkFiles(db, config, workId, { model = '' } = {}
       limit: null,
       kinds: DEFAULT_FILE_TRANSLATION_KINDS,
       workId,
+      lang,
     });
     const targets = allTargets.slice(0, MAX_WORK_FILE_TARGETS);
     const result = {
       work_id: workId,
       work_code: work.work_code,
+      lang,
       total: targets.length,
       candidates_total: allTargets.length,
       translated: 0,
@@ -953,7 +967,7 @@ export async function translateWorkFiles(db, config, workId, { model = '' } = {}
       let lastErr = null;
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         try {
-          const prompt = buildTranslationPrompt('files', chunk);
+          const prompt = buildTranslationPrompt('files', chunk, lang);
           const text = await callGenerate(bin, modelRef, prompt);
           parsed = parseTranslationsText(text);
           if (!chunk.some((it) => parsed.has(it.id))) {
@@ -991,7 +1005,7 @@ export async function translateWorkFiles(db, config, workId, { model = '' } = {}
         accepted.push({ id: it.id, text: it.text, value: v.value });
       }
       if (accepted.length > 0) {
-        const res = applyFileTranslationBatch(db, accepted, { backupDir, now: new Date() });
+        const res = applyFileTranslationBatch(db, accepted, { backupDir, now: new Date(), lang });
         result.translated += res.applied;
         if (res.backupFile) {
           result.backup_files.push(path.basename(res.backupFile));
@@ -1011,6 +1025,7 @@ export async function translateWorkFiles(db, config, workId, { model = '' } = {}
       limit: null,
       kinds: DEFAULT_FILE_TRANSLATION_KINDS,
       workId,
+      lang,
     }).length;
     result.message = `파일명 ${result.translated}개 번역·적용${result.skipped ? `, 건너뜀 ${result.skipped}` : ''}${
       result.failed ? `, 실패 ${result.failed}` : ''

@@ -235,32 +235,42 @@ CREATE VIRTUAL TABLE IF NOT EXISTS works_fts USING fts5(
 
 -- 12. 한국어 번역 표시명 (원문은 기존 테이블에 그대로 두고 번역만 별도 저장)
 --     source_* 는 번역 시점의 원문으로, 원문 변경 감지(--include-changed)에 사용한다.
+-- 번역 테이블은 lang(ko/zh/ja/en)별로 행을 따로 저장한다. 컬럼명 *_ko 는 이전 호환용 이름이며
+-- 실제로는 해당 행의 lang 언어로 된 번역 값을 담는다. lang 기본값은 'ko'.
 CREATE TABLE IF NOT EXISTS work_title_translations (
-    work_id      INTEGER PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
+    work_id      INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+    lang         TEXT NOT NULL DEFAULT 'ko',
     title_ko     TEXT NOT NULL,
     source_title TEXT NOT NULL DEFAULT '',
-    updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    PRIMARY KEY (work_id, lang)
 );
 
 CREATE TABLE IF NOT EXISTS tag_translations (
-    tag_id      INTEGER PRIMARY KEY REFERENCES tags(id) ON DELETE CASCADE,
+    tag_id      INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    lang        TEXT NOT NULL DEFAULT 'ko',
     name_ko     TEXT NOT NULL,
     source_name TEXT NOT NULL DEFAULT '',
-    updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    PRIMARY KEY (tag_id, lang)
 );
 
 CREATE TABLE IF NOT EXISTS series_translations (
-    series_id   INTEGER PRIMARY KEY REFERENCES series(id) ON DELETE CASCADE,
+    series_id   INTEGER NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+    lang        TEXT NOT NULL DEFAULT 'ko',
     name_ko     TEXT NOT NULL,
     source_name TEXT NOT NULL DEFAULT '',
-    updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    PRIMARY KEY (series_id, lang)
 );
 
--- 13. 파일명 한국어 표시 번역 (원본 media_files.file_name 은 그대로 두고 표시용 이름만 저장)
+-- 13. 파일명 표시 번역 (원본 media_files.file_name 은 그대로 두고 lang 별 표시용 이름만 저장)
 --     source_file_name 은 번역 시점의 원본 파일명으로, 파일명 변경 감지에 사용한다.
 CREATE TABLE IF NOT EXISTS media_file_translations (
-    media_file_id    INTEGER PRIMARY KEY REFERENCES media_files(id) ON DELETE CASCADE,
+    media_file_id    INTEGER NOT NULL REFERENCES media_files(id) ON DELETE CASCADE,
+    lang             TEXT NOT NULL DEFAULT 'ko',
     file_name_ko     TEXT NOT NULL,
     source_file_name TEXT NOT NULL DEFAULT '',
-    updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    PRIMARY KEY (media_file_id, lang)
 );

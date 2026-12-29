@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { TitleMode } from './settings';
+import type { TitleMode, UiLang } from './settings';
 
 export interface AsyncState<T> {
   data: T | null;
@@ -91,6 +91,22 @@ export function useR18Blur(): [boolean, (v: boolean) => void] {
 export function useTitleMode(): [TitleMode, (v: TitleMode) => void] {
   const [val, setVal] = useLocalStorage<string>('dlib.titleMode', 'folder');
   return [val === 'dlsite' || val === 'ko' ? val : 'folder', setVal];
+}
+
+function isLang(v: unknown): v is UiLang {
+  return v === 'ko' || v === 'zh' || v === 'ja' || v === 'en';
+}
+
+// UI 언어(헤더 문구 등) — 기본 한국어
+export function useUiLang(): [UiLang, (v: UiLang) => void] {
+  const [val, setVal] = useLocalStorage<string>('dlib.uiLang', 'ko');
+  return [isLang(val) ? val : 'ko', setVal];
+}
+
+// 번역 언어(화면에 표시할 번역 + AI 번역·내보내기/가져오기의 대상 언어) — 기본 한국어
+export function useTrLang(): [UiLang, (v: UiLang) => void] {
+  const [val, setVal] = useLocalStorage<string>('dlib.trLang', 'ko');
+  return [isLang(val) ? val : 'ko', setVal];
 }
 
 // 고유 키(작품/파일 id)별로 '한 번 표시' 상태를 세션 동안 유지

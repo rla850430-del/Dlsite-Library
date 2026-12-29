@@ -902,3 +902,113 @@ test('AI 번역: 파일명(files) 유형·파일 종류 선택·파일명 검증
     env.cleanup();
   }
 });
+
+test('AI 번역: 언어 선택(lang) — 언어별 저장·통계·조회, 언어별 프롬프트, 잘못된 lang 400', async () => {
+  const env = createEnv();
+  const { db, rootId } = env;
+  let srv;
+  try {
+    const cliPath = setupFake(env, { prefix: 'EN ' });
+    // 파일 id(1) 가 번역 대상 작품 id 와 겹치지 않도록 더미 작품(id 1)을 먼저 넣어 w1 id 를 2 로 만든다(가짜 CLI koMap 은 id 로 매핑).
+    // 더미 작품은 모든 언어 번역이 이미 있다고 두어 번역 대상에서 제외한다.
+    const dummy = insertWork(db, rootId, 'RJ65000009', 'A/RJ65000009', '더미');
+    db.prepare(
+      `INSERT INTO work_title_translations (work_id, lang, title_ko, source_title)
+       VALUES (?, 'ko', '더미 ko', '더미'), (?, 'zh', '더미 zh', '더미'), (?, 'ja', '더미 ja', '더미'), (?, 'en', '더미 en', '더미')`,
+    ).run(dummy, dummy, dummy, dummy);
+    const w1 = insertWork(db, rootId, 'RJ65000001', 'A/RJ65000001', '원제 하나');
+    const f1 = Number(
+      db
+        .prepare(
+          `INSERT INTO media_files (work_id, storage_root_id, rel_path, file_name, ext, media_kind, size_bytes)
+           VALUES (?, ?, 'A/トラック.mp3', 'トラック.mp3', 'mp3', 'audio', 100)`,
+        )
+        .run(w1, rootId).lastInsertRowid,
+    );
+    patchFake(env, { koMap: { [f1]: 'English Track.mp3' } });
+    srv = await startServer(env, { opencodeBin: cliPath, opencodeBatchSize: 5, adminToken: 'ai-secret' });
+    const H = { 'X-Admin-Token': 'ai-secret' };
+
+    // 잘못된 lang: 본문·쿼리 모두 400
+    assert.equal(
+      (await api(srv.baseUrl, 'POST', '/api/v1/translations/ai/jobs', { body: { types: ['titles'], lang: 'fr' }, headers: H })).status,
+      400,
+    );
+    assert.equal((await api(srv.baseUrl, 'GET', '/api/v1/works?lang=fr')).status, 400);
+    assert.equal((await api(srv.baseUrl, 'GET', `/api/v1/works/${w1}?lang=xx`)).status, 400);
+    assert.equal((await api(srv.baseUrl, 'GET', '/api/v1/translations/stats?lang=fr')).status, 400);
+
+    // 영어로 제목 + 파일명 번역
+    const s1 = await api(srv.baseUrl, 'POST', '/api/v1/translations/ai/jobs', {
+      body: { types: ['titles', 'files'], lang: 'en', file_kinds: ['audio'], limit: 5 },
+      headers: H,
+    });
+    assert.equal(s1.status, 202, s1.text);
+    const job1 = await waitJob(srv.baseUrl, s1.json.job_id);
+    assert.equal(job1.status, 'completed', JSON.stringify(job1));
+    assert.equal(job1.lang, 'en');
+    assert.equal(job1.applied, 2);
+    assert.deepEqual(
+      db.prepare('SELECT work_id, lang, title_ko FROM work_title_translations WHERE work_id = ?').all(w1).map((r) => ({ ...r })),
+      [{ work_id: w1, lang: 'en', title_ko: 'EN 원제 하나' }],
+    );
+    assert.deepEqual(
+      db.prepare('SELECT media_file_id, lang, file_name_ko FROM media_file_translations').all().map((r) => ({ ...r })),
+      [{ media_file_id: f1, lang: 'en', file_name_ko: 'English Track.mp3' }],
+    );
+    // lang=en 조회에는 영어 번역, lang=ko(기본)에는 아직 없음
+    const en = await api(srv.baseUrl, 'GET', `/api/v1/works/${w1}?lang=en`);
+    assert.equal(en.json.title_ko, 'EN 원제 하나');
+    assert.equal(en.json.media_files.audio[0].file_name_ko, 'English Track.mp3');
+    assert.equal(en.json.media_files.audio[0].file_name, 'トラック.mp3');
+    const ko0 = await api(srv.baseUrl, 'GET', `/api/v1/works/${w1}`);
+    assert.equal(ko0.json.title_ko, null);
+    assert.equal(ko0.json.media_files.audio[0].file_name_ko, null);
+    // 언어별 통계
+    const stEn = await api(srv.baseUrl, 'GET', '/api/v1/translations/stats?lang=en');
+    assert.equal(stEn.json.lang, 'en');
+    assert.equal(stEn.json.titles.translated, 2); // 더미(기존 en) + w1
+    assert.equal(stEn.json.files.translated, 1);
+    const stKo = await api(srv.baseUrl, 'GET', '/api/v1/translations/stats?lang=ko');
+    assert.equal(stKo.json.titles.translated, 1); // 더미(기존 ko)만
+    assert.equal(stKo.json.files.translated, 0);
+
+    // 같은 작품을 한국어로 다시 번역 → 언어별 행이 따로 유지된다
+    patchFake(env, { prefix: 'KO ' });
+    const s2 = await api(srv.baseUrl, 'POST', '/api/v1/translations/ai/jobs', {
+      body: { types: ['titles'], lang: 'ko', limit: 5 },
+      headers: H,
+    });
+    const job2 = await waitJob(srv.baseUrl, s2.json.job_id);
+    assert.equal(job2.status, 'completed', JSON.stringify(job2));
+    assert.equal(job2.lang, 'ko');
+    assert.deepEqual(
+      db.prepare('SELECT lang, title_ko FROM work_title_translations WHERE work_id = ? ORDER BY lang').all(w1).map((r) => ({ ...r })),
+      [
+        { lang: 'en', title_ko: 'EN 원제 하나' },
+        { lang: 'ko', title_ko: 'KO 원제 하나' },
+      ],
+    );
+    assert.equal((await api(srv.baseUrl, 'GET', `/api/v1/works/${w1}?lang=en`)).json.title_ko, 'EN 원제 하나');
+    assert.equal((await api(srv.baseUrl, 'GET', `/api/v1/works/${w1}?lang=ko`)).json.title_ko, 'KO 원제 하나');
+    // 원문이 일본어인 작품을 일본어(ja)로: 원문 그대로면 same-as-source 로 건너뜀
+    // 가짜 CLI 는 prefix 가 빈 문자열이면 기본값('번역 ')을 쓰므로, 원문 그대로 반환하도록 koMap 으로 지정
+    patchFake(env, { koMap: { [w1]: '원제 하나' } });
+    const s3 = await api(srv.baseUrl, 'POST', '/api/v1/translations/ai/jobs', {
+      body: { types: ['titles'], lang: 'ja', limit: 5 },
+      headers: H,
+    });
+    const job3 = await waitJob(srv.baseUrl, s3.json.job_id);
+    assert.equal(job3.status, 'completed', JSON.stringify(job3));
+    assert.equal(job3.applied, 0);
+    assert.deepEqual(job3.skipped_by_reason, { 'same-as-source': 1 });
+
+    // 프롬프트에 대상 언어가 반영된다
+    assert.match(buildTranslationPrompt('titles', [{ id: 1, text: 'x' }], 'en'), /영어/);
+    assert.match(buildTranslationPrompt('files', [{ id: 1, text: 'x.mp3' }], 'zh'), /중국어\(간체\)/);
+    assert.match(buildTranslationPrompt('titles', [{ id: 1, text: 'x' }], 'ja'), /일본어/);
+  } finally {
+    if (srv) await srv.close();
+    env.cleanup();
+  }
+});

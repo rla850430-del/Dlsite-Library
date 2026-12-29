@@ -67,12 +67,67 @@ function migrateScanJobsStatus(db) {
   return true;
 }
 
+// 번역 테이블에 lang 컬럼(언어별 행)이 없던 구버전 DB 를 새 스키마(PK: id+lang)로 옮긴다(기존 행은 lang='ko').
+const LANG_TABLE_SPECS = [
+  { name: 'work_title_translations', idCol: 'work_id', valueCol: 'title_ko', sourceCol: 'source_title', parent: 'works' },
+  { name: 'tag_translations', idCol: 'tag_id', valueCol: 'name_ko', sourceCol: 'source_name', parent: 'tags' },
+  { name: 'series_translations', idCol: 'series_id', valueCol: 'name_ko', sourceCol: 'source_name', parent: 'series' },
+  { name: 'media_file_translations', idCol: 'media_file_id', valueCol: 'file_name_ko', sourceCol: 'source_file_name', parent: 'media_files' },
+];
+
+function migrateTranslationLangs(db) {
+  const pending = [];
+  for (const spec of LANG_TABLE_SPECS) {
+    const exists = db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").get(spec.name);
+    if (!exists) continue;
+    const cols = db.prepare(`PRAGMA table_info(${spec.name})`).all().map((c) => c.name);
+    if (cols.includes('lang')) continue;
+    pending.push(spec);
+  }
+  if (pending.length === 0) return false;
+  const fkWasOn = db.prepare('PRAGMA foreign_keys').get().foreign_keys === 1;
+  if (fkWasOn) db.exec('PRAGMA foreign_keys = OFF;');
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const s of pending) {
+        db.exec(`
+          CREATE TABLE ${s.name}_new (
+            ${s.idCol} INTEGER NOT NULL REFERENCES ${s.parent}(id) ON DELETE CASCADE,
+            lang TEXT NOT NULL DEFAULT 'ko',
+            ${s.valueCol} TEXT NOT NULL,
+            ${s.sourceCol} TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+            PRIMARY KEY (${s.idCol}, lang)
+          );
+          INSERT INTO ${s.name}_new (${s.idCol}, lang, ${s.valueCol}, ${s.sourceCol}, updated_at)
+            SELECT ${s.idCol}, 'ko', ${s.valueCol}, ${s.sourceCol}, updated_at FROM ${s.name};
+          DROP TABLE ${s.name};
+          ALTER TABLE ${s.name}_new RENAME TO ${s.name};
+        `);
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback failure
+      }
+      throw err;
+    }
+  } finally {
+    if (fkWasOn) db.exec('PRAGMA foreign_keys = ON;');
+  }
+  return true;
+}
+
 // schema.sql 은 IF NOT EXISTS 기반이라 반복 실행해도 멱등하다.
 export function applySchema(db) {
   const sql = fs.readFileSync(SCHEMA_PATH, 'utf8');
   db.exec(sql);
   configureConnection(db);
   migrateScanJobsStatus(db);
+  migrateTranslationLangs(db);
 }
 
 export function initDb(dbPath) {

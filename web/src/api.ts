@@ -14,6 +14,26 @@ export class ApiError extends Error {
   }
 }
 
+export type Lang = 'ko' | 'zh' | 'ja' | 'en';
+export const LANGS: Lang[] = ['ko', 'zh', 'ja', 'en'];
+// UI 선택기 표기(각 언어의 자기 이름)
+export const LANG_NAMES: Record<Lang, string> = {
+  ko: '한국어',
+  zh: '中文 (简体)',
+  ja: '日本語',
+  en: 'English',
+};
+
+// 번역 언어(표시 언어)를 모든 API 요청의 ?lang= 로 자동 전달한다. (기본 ko → 기존 동작 호환)
+let apiLang: Lang = 'ko';
+export function setApiLanguage(lang: Lang): void {
+  apiLang = lang;
+}
+function withLang(path: string): string {
+  if (!path.startsWith('/api/') || /[?&]lang=/.test(path)) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}lang=${apiLang}`;
+}
+
 type Json = Record<string, unknown> | unknown[] | null;
 
 async function parseApiResponse<T>(res: Response): Promise<T> {
@@ -53,7 +73,7 @@ export async function apiRequest<T>(
   }
   let res: Response;
   try {
-    res = await fetch(path, { method, headers, body: payload, signal, keepalive });
+    res = await fetch(withLang(path), { method, headers, body: payload, signal, keepalive });
   } catch (e) {
     if ((e as Error)?.name === 'AbortError') throw e;
     throw new ApiError(0, 'NETWORK_ERROR', '서버에 연결할 수 없습니다. 네트워크 상태를 확인하고 다시 시도해 주세요.');
@@ -71,7 +91,7 @@ export async function apiUpload<T>(
   const headers: Record<string, string> = { Accept: 'application/json', ...(extraHeaders || {}) };
   let res: Response;
   try {
-    res = await fetch(path, { method, headers, body: form, signal });
+    res = await fetch(withLang(path), { method, headers, body: form, signal });
   } catch (e) {
     if ((e as Error)?.name === 'AbortError') throw e;
     throw new ApiError(0, 'NETWORK_ERROR', '서버에 연결할 수 없습니다. 네트워크 상태를 확인하고 다시 시도해 주세요.');
@@ -374,6 +394,7 @@ export interface FileTranslationTypeStats extends TranslationTypeStats {
 }
 
 export interface TranslationStats {
+  lang?: Lang;
   titles: TranslationTypeStats;
   tags: TranslationTypeStats;
   series: TranslationTypeStats;
@@ -384,6 +405,7 @@ export interface TranslationStats {
 export interface WorkTranslateFilesResponse {
   work_id: number;
   work_code: string;
+  lang?: Lang;
   total: number;
   candidates_total: number;
   translated: number;
@@ -410,6 +432,7 @@ export interface TranslationExportFile {
 export interface TranslationExportBatch {
   batch: string;
   dir_name: string;
+  lang?: Lang;
   created_at: string | null;
   options: Record<string, unknown>;
   counts: Partial<Record<TranslationType, number>>;
@@ -471,6 +494,7 @@ export interface TranslationImportPreview {
   source: 'batch' | 'upload';
   batch: string | null;
   overwrite: boolean;
+  lang?: Lang;
   ignored: { name: string; reason: string }[];
   files_count: number;
   files: TranslationImportFileReport[];
@@ -530,6 +554,7 @@ export interface AiJob {
   model: string | null;
   model_source: string;
   types: AiTranslationType[];
+  lang?: Lang;
   scope: 'untranslated' | 'changed';
   limit: number;
   all: boolean;
