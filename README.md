@@ -1,4 +1,4 @@
-﻿# DLsite Library
+# DLsite Library
 
 DLsite 구매 작품(음성·영상·이미지·게임 등)을 로컬 폴더에서 스캔해 웹 브라우저로 감상·검색·관리하는 개인용 라이브러리입니다.
 원본 폴더는 읽기 전용으로만 다루며, DB·캐시·번역 데이터는 별도 폴더에 저장합니다.
@@ -36,7 +36,7 @@ DLsite 구매 작품(음성·영상·이미지·게임 등)을 로컬 폴더에�
 
 ## 설치 (Windows 설치형)
 
-- 배포 파일: GitHub Releases의 `DLsiteLibrary-Setup-0.2.0.exe` (Inno Setup, Node 런타임 포함 — 대상 PC에 Node.js 불필요). 소스에서 직접 빌드한 경우 `dist\DLsiteLibrary-Setup-0.2.0.exe`
+- 배포 파일: GitHub Releases의 `DLsiteLibrary-Setup-0.3.0.exe` (Inno Setup, Node 런타임 포함 — 대상 PC에 Node.js 불필요). 소스에서 직접 빌드한 경우 `dist\DLsiteLibrary-Setup-0.3.0.exe`
 - 설치 위치
   - 앱: `C:\Program Files\DLsiteLibrary`
   - 데이터: `C:\ProgramData\DLsiteLibrary` — `data\library.db`, `data\assets`, `data\translations`, `data\ai-jobs`, `backup\`, `config.json`(첫 실행 시 자동 생성, 설치 시 기본값 생성·기존 파일 유지)

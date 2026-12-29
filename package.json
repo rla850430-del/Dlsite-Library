@@ -1,6 +1,6 @@
 {
   "name": "dlsite-library",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "혼합 미디어 라이브러리 (DLsite 메타데이터 + 검색·스트리밍 API) 1단계 MVP",
