@@ -31,7 +31,7 @@ DLsite 구매 작품(음성·영상·이미지·게임 등)을 로컬 폴더에�
 
 ## 설치 (Windows 설치형)
 
-- 배포 파일: `dist\DLsiteLibrary-Setup-0.1.0.exe` (Inno Setup, Node 런타임 포함 — 대상 PC에 Node.js 불필요)
+- 배포 파일: GitHub Releases의 `DLsiteLibrary-Setup-0.1.0.exe` (Inno Setup, Node 런타임 포함 — 대상 PC에 Node.js 불필요). 소스에서 직접 빌드한 경우 `dist\DLsiteLibrary-Setup-0.1.0.exe`
 - 설치 위치
   - 앱: `C:\Program Files\DLsiteLibrary`
   - 데이터: `C:\ProgramData\DLsiteLibrary` — `data\library.db`, `data\assets`, `data\translations`, `data\ai-jobs`, `backup\`, `config.json`(첫 실행 시 자동 생성, 설치 시 기본값 생성·기존 파일 유지)
@@ -83,3 +83,9 @@ Start-DLsiteLibrary.cmd
 - 미니 플레이어/영상 창은 같은 탭의 화면 이동에서만 재생이 유지되며 페이지 새로고침 시 끊깁니다. 미니 창이 화면 오른쪽 아래를 일부 가릴 수 있습니다.
 - 파일명 번역은 표시용 데이터이며 내보내기/가져오기 대상이 아닙니다. 원본 파일명·다운로드 이름은 바뀌지 않습니다.
 - 이 저장소에는 소스·문서만 포함되며 `data`·`backup`·`dist`(설치 EXE)·`node_modules`·`config.json`·로그는 제외됩니다.
+
+## 라이선스
+
+- 이 프로젝트의 코드는 **MIT License** 입니다. (`LICENSE`)
+- 설치 프로그램에 포함되는 제3자 구성요소(Node.js, sharp/libvips, React, React Router, SQLite 등)의 라이선스와 전문은 `THIRD-PARTY-NOTICES.md` 및 `licenses/` 폴더에 있습니다.
+- 자세한 내용은 `THIRD-PARTY-NOTICES.md`를 참고하세요.

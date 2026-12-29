@@ -53,10 +53,10 @@ New-Item -ItemType Directory -Force -Path (Join-Path $appDir 'runtime') | Out-Nu
 Write-Host "[1/3] 스테이징: $appDir"
 Copy-Item -LiteralPath $nodeExe -Destination (Join-Path $appDir 'runtime\node.exe') -Force
 Copy-Item -LiteralPath (Join-Path $root 'node_modules') -Destination (Join-Path $appDir 'node_modules') -Recurse -Force
-foreach ($f in @('src', 'web\dist', 'scripts', 'db')) {
+foreach ($f in @('src', 'web\dist', 'scripts', 'db', 'licenses')) {
   Copy-Item -LiteralPath (Join-Path $root $f) -Destination (Join-Path $appDir $f) -Recurse -Force
 }
-foreach ($f in @('package.json', 'README.md', 'Start-DLsiteLibrary.cmd', 'Stop-DLsiteLibrary.cmd', 'Status-DLsiteLibrary.cmd', 'Open-DLsiteLibrary.cmd', 'Tray-DLsiteLibrary.cmd')) {
+foreach ($f in @('package.json', 'README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'Start-DLsiteLibrary.cmd', 'Stop-DLsiteLibrary.cmd', 'Status-DLsiteLibrary.cmd', 'Open-DLsiteLibrary.cmd', 'Tray-DLsiteLibrary.cmd')) {
   Copy-Item -LiteralPath (Join-Path $root $f) -Destination (Join-Path $appDir $f) -Force
 }
 # 시스템/사용자 데이터가 섞여 들어가지 않도록 확인 (스테이징에는 앱 코드·런타임만 포함)

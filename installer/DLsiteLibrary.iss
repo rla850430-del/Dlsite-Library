@@ -63,6 +63,7 @@ Name: "{group}\DLsite Library 상태"; Filename: "{app}\Status-DLsiteLibrary.cmd
 Name: "{group}\웹 뷰어 열기"; Filename: "{app}\Open-DLsiteLibrary.cmd"; WorkingDir: "{app}"; Comment: "서버가 꺼져 있으면 시작하고 웹 뷰어를 엽니다"
 Name: "{group}\설정 파일 편집 (config.json)"; Filename: "{sys}\notepad.exe"; Parameters: """{commonappdata}\DLsiteLibrary\config.json"""
 Name: "{group}\사용 안내 (README)"; Filename: "{app}\README.md"
+Name: "{group}\오픈소스 라이선스"; Filename: "{app}\THIRD-PARTY-NOTICES.md"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 ; 바탕화면 실행기(항상 배치): 트레이 아이콘 + 서버 시작 실행기
 Name: "{autodesktop}\DLsite Library"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\tray.ps1"""; WorkingDir: "{app}"; Comment: "트레이에서 서버 가동 여부 확인·시작·중지·종료"
