@@ -70,7 +70,7 @@ Name: "{autodesktop}\DLsite Library 시작"; Filename: "{app}\Start-DLsiteLibrar
 
 [Run]
 ; Windows 방화벽 규칙(사설 Private 전용)은 scripts\firewall.ps1 이 config.json 의 port 로 설정한다(규칙 이름 고정, 예전 8787 규칙 정리).
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\firewall.ps1"""; Flags: runhidden; RunOnceId: "AddFirewallRule"; StatusMsg: "Windows 방화벽 규칙(사설 네트워크) 설정 중..."
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\firewall.ps1"""; Flags: runhidden; StatusMsg: "Windows 방화벽 규칙(사설 네트워크) 설정 중..."
 ; 설치 완료 화면에서 바로 시작(선택) — 콘솔 창 없이 서버 시작 후 기본 브라우저로 웹 뷰어 열기, 원래 사용자 권한으로 실행
 Filename: "{app}\Open-DLsiteLibrary.cmd"; Description: "DLsite Library 서버 시작 및 웹 뷰어 열기"; Flags: postinstall nowait skipifsilent runhidden runasoriginaluser
 
