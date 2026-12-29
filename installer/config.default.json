@@ -1,0 +1,8 @@
+{
+  "host": "0.0.0.0",
+  "port": 8787,
+  "admin_token": "",
+  "translations_dir": "",
+  "backup_dir": "",
+  "public_url": ""
+}
